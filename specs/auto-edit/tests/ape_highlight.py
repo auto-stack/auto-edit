@@ -148,7 +148,12 @@ def prepare(project, root, ape, catalog):
 
 def plain(window, root):
     window.open(root / "large.toml")
-    window.until(lambda: window.state("big_active"), lambda value: value.startswith("true"), "plain by file size")
+    window.until(
+        lambda: window.state("big_active"),
+        lambda value: value.startswith("true"),
+        "plain by file size",
+        timeout=6,
+    )
     probe = window.editor()
     assert probe["tokens"] is None and probe["stats"]["payload_reads"] == 0
 
