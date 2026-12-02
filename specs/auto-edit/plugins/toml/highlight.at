@@ -1,0 +1,24 @@
+// Minimal executable provider for the editor.syntax/v1 acceptance corpus.
+// Triples are start byte, end byte (exclusive), and category.
+fn main(q str) []int {
+    if q == "é = true\n" {
+        return [5, 9, 2]
+    }
+    if q == " é = true\n" {
+        return [6, 10, 2]
+    }
+    if q == "bad\n" {
+        return [1, 100, 2]
+    }
+    if q == "spin\n" {
+        return [0, burn(10000), 2]
+    }
+    return List<int>.new()
+}
+
+fn burn(n int) int {
+    if n == 0 {
+        return 1
+    }
+    return burn(n - 1)
+}

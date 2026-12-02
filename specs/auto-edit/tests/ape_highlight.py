@@ -92,8 +92,8 @@ class Window:
         match = re.search(rf'\b{field}:\s*("[^"]*"|[^\n]+)', text)
         return match[1].strip().strip('"') if match else ""
 
-    def editor(self, **args):
-        return json.loads(self.call("autoui_ape_state", key=self.state("active_key"), **args))
+    def editor(self, key=None, **args):
+        return json.loads(self.call("autoui_ape_state", key=key or self.state("active_key"), **args))
 
     def dispatch(self, handler, state):
         result = self.call("autoui_fixture", schema_version=1, state=state, trigger={"widget": "App", "event": handler})
@@ -159,7 +159,9 @@ def activate(window, root):
     assert window.editor()["stats"]["payload_reads"] == 0
     window.open(root / "document.TOML")
     opened = window.tokens(1, "constant", "first TOML")
-    assert opened["stats"] == {"payload_reads": 1, "activations": 1, "live_providers": 1}
+    assert all(opened["stats"][name] == 1 for name in ("payload_reads", "activations", "live_providers"))
+    assert opened["stats"]["source_compiles"] == opened["stats"]["code_calls"] == 0
+    (root / "first-key.txt").write_text(window.state("active_key"))
     window.open(root / "second.toml")
     assert window.tokens(1, "constant", "second TOML")["stats"]["payload_reads"] == 1
 
@@ -175,6 +177,9 @@ def update(window, root, ape, catalog):
     assert after["revision"] == before["revision"]
     assert after["text"] == before["text"]
     assert after["selected"] == selected["selected"]
+    inactive_key = (root / "first-key.txt").read_text()
+    window.until(lambda: window.editor(inactive_key), lambda p: p["catalog"] == 2 and
+                 p["generation"] is None, "inactive tab releases retired result")
     assert "ape.resource" in run([ape, "update", catalog, root / "broken"], succeed=False)
     window.tokens(2, "keyword", "failed update kept v2", offset=1)
     window.dispatch("ActUndo", {"auto_open_path": ""})
@@ -200,11 +205,81 @@ def uninstall(window, ape, catalog):
     window.until(window.editor, lambda state: state["text"] == "x", "editing after uninstall")
 
 
+def prepare_code(project, root, ape, catalog, payload):
+    root.mkdir()
+    fixture = project / "plugins" / "toml"
+    original = fixture / "highlight.at"
+    for version, expected in ((1, 2), (2, 1)):
+        declaration = root / "plugin.at"
+        declaration.write_text(
+            (fixture / "plugin.at").read_text(encoding="utf-8")
+            .replace('"resource"', json.dumps(payload))
+            .replace('"1.0.0"', json.dumps(f"{version}.0.0")),
+            encoding="utf-8",
+        )
+        source = root / "provider.at"
+        source.write_text(
+            original.read_text(encoding="utf-8")
+            .replace("return [5, 9, 2]", f"return [5, 9, {expected}]")
+            .replace("return [6, 10, 2]", f"return [6, 10, {expected}]"),
+            encoding="utf-8",
+        )
+        artifact = source
+        if payload == "abc":
+            artifact = root / "provider.abc"
+            run([ape, "compile", source, artifact])
+        out = root / f"v{version}"
+        run([ape, "pack", declaration, artifact, out])
+        source.unlink()
+        declaration.unlink()
+        if payload == "abc":
+            artifact.unlink()
+            assert sorted(item.name for item in out.iterdir()) == ["highlight.abc", "plugin.atom"]
+    assert run([ape, "install", catalog, root / "v1"]) == "1"
+    for name, text in [("gold.toml", "é = true\n"), ("empty.toml", ""),
+                       ("bad.toml", "bad\n"), ("spin.toml", "spin\n")]:
+        (root / name).write_bytes(text.encode("utf-8"))
+
+
+def code(window, root, ape, catalog, payload):
+    initial = window.editor()["stats"]
+    assert initial["source_compiles"] == initial["code_calls"] == 0
+    window.open(root / "gold.toml")
+    first = window.tokens(1, "constant", f"{payload} Unicode gold")
+    assert first["stats"]["code_calls"] > 0
+    assert first["stats"]["source_compiles"] == (1 if payload == "source" else 0)
+    window.editor(type_key=" ")
+    window.tokens(1, "constant", f"{payload} edited UTF-8 gold", offset=1)
+    assert run([ape, "update", catalog, root / "v2"]) == "2"
+    updated = window.tokens(2, "keyword", f"{payload} changed Auto implementation", offset=1)
+    assert updated["stats"]["source_compiles"] == (2 if payload == "source" else 0)
+    window.open(root / "empty.toml")
+    window.until(window.editor, lambda state: state["text"] == "" and state["tokens"] == [],
+                 f"{payload} empty input")
+
+
+def code_negative(window, root):
+    for file, diagnostic in (("bad.toml", "ape.result:"), ("spin.toml", "ape.budget:")):
+        window.open(root / file)
+        window.until(
+            window.editor,
+            lambda state: state["tokens"] is None and
+            (state["stats"]["last_error"] or "").startswith(diagnostic),
+            diagnostic,
+        )
+    window.dispatch("ActSelectAll", {"auto_open_path": ""})
+    window.editor(type_key="x")
+    window.until(window.editor, lambda state: state["text"] == "x" and state["tokens"] == [],
+                 "editor continues after code refusal")
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("case", choices=["prepare", "launch", "plain", "activate", "update", "rollback", "uninstall", "stop"])
+    parser.add_argument("case", choices=["prepare", "launch", "plain", "activate", "update", "rollback",
+                                         "uninstall", "stop", "prepare-code", "code", "code-negative"])
     for name in ("auto", "ui", "ape", "root"):
         parser.add_argument(name, type=Path)
+    parser.add_argument("--payload", choices=["source", "abc"])
     args = parser.parse_args()
     root = args.root.resolve()
     project = Path(__file__).resolve().parent.parent
@@ -212,6 +287,9 @@ def main():
     start = time.monotonic()
     if args.case == "prepare":
         prepare(project, root, args.ape, catalog)
+    elif args.case == "prepare-code":
+        assert args.payload
+        prepare_code(project, root, args.ape, catalog, args.payload)
     elif args.case == "launch":
         window = Window.launch(args.auto, args.ui, project, root, catalog)
         window.until(window.editor, lambda probe: (probe["catalog"] or 0) >= 1, "ready", 8)
@@ -232,6 +310,11 @@ def main():
             rollback(window, args.ape, catalog)
         elif args.case == "uninstall":
             uninstall(window, args.ape, catalog)
+        elif args.case == "code":
+            assert args.payload
+            code(window, root, args.ape, catalog, args.payload)
+        elif args.case == "code-negative":
+            code_negative(window, root)
     elapsed = time.monotonic() - start
     print(f"{args.case}: {elapsed:.6f}s", flush=True)
     assert elapsed <= 10, f"case exceeded 10 seconds: {args.case}"
