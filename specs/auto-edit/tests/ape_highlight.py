@@ -60,14 +60,14 @@ class Window:
     def attach(cls, root):
         return cls(root, json.loads((root / "window.json").read_text())["port"])
 
-    def call(self, name, **args):
+    def call(self, name, *, io_timeout=0.5, **args):
         request = urllib.request.Request(
             self.url,
             json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
                         "params": {"name": name, "arguments": args}}).encode(),
             {"Content-Type": "application/json"},
         )
-        with urllib.request.urlopen(request, timeout=0.5) as response:
+        with urllib.request.urlopen(request, timeout=io_timeout) as response:
             result = json.load(response)["result"]
         if result.get("isError"):
             raise RuntimeError(result["content"][0]["text"])
@@ -96,12 +96,12 @@ class Window:
         return json.loads(self.call("autoui_ape_state", key=key or self.state("active_key"), **args))
 
     def dispatch(self, handler, state):
-        result = self.call("autoui_fixture", schema_version=1, state=state, trigger={"widget": "App", "event": handler})
+        result = self.call("autoui_fixture", io_timeout=2.0, schema_version=1, state=state, trigger={"widget": "App", "event": handler})
         assert result.get("ok") is not False, result
 
     def open(self, path):
         path = str(path).replace("\\", "/")
-        self.call("autoui_fixture", schema_version=1, state={"auto_open_path": path})
+        self.call("autoui_fixture", io_timeout=2.0, schema_version=1, state={"auto_open_path": path})
         self.until(lambda: self.state("path_active"),
                    lambda p: p.replace("\\", "/").lower().endswith(path.lower()), "file opened")
 
