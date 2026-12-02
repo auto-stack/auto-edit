@@ -14,6 +14,7 @@
 //   OpenPath   —— 打开文件 tab 公共核（PLAN-007：零全文 tab + 装载递延）
 //   RunPendingLoad —— 分块装载消费（PLAN-007：Tick 侧，协议见 handler 注）
 use bps.navigation.filetree.tree_util: toggle_id
+use back.api: ws_root, tree, write_text, exists, env_str, read_text_range, regex_replace, search_files, read_text, diff_files, diff_dirs, sync_copy, sync_delete, file_size, diff_buffers
 
 // PLAN-009 T-01: effective pattern 字面转义例程——14 元字符 Str.replace
 // 链（双轨映射面内，PLAN-008 EOL 计数同款选型）；反斜杠最先替换（不二
@@ -52,7 +53,6 @@ fn json_escape(s str) str {
 // 在拦截面(T-00 P-5),TreeSelect 改本地字符串拼接。
 // PLAN-010 T-02: read_text 加入（会话文件读取——恢复链）。
 // PLAN-016 T-04: diff_buffers 加入（缓冲区比较第 15 端点——净形消费）。
-use back.api: ws_root, tree, write_text, exists, env_str, read_text_range, regex_replace, search_files, read_text, diff_files, diff_dirs, sync_copy, sync_delete, file_size, diff_buffers
 
 store EditorStore {
     model {
@@ -481,30 +481,30 @@ store EditorStore {
             // Instant.elapsed 返回约定坏）——标记为裸 stage 行，毫秒值由
             // host 侧对 stdout 落文件的时间戳记录；print 不进 console 面板，
             // 矩阵断言零扰动。未设门=分支不进，零行为差异。
-            if env_str("AUTO_BENCH") == "1" {
+            if env_str("AUTO_BENCH").await == "1" {
                 print("BENCH bench_vm_init")
             }
             // PLAN-010 T-01: 会话链定位（头段）——APPDATA 根
             // auto-edit-session.json；缺席兜底 ""=会话链禁用（写入挂点与
             // 恢复链双重门，非常态环境零行为差异）。
-            var ad str = env_str("APPDATA")
+            var ad str = env_str("APPDATA").await
             if ad != "" {
                 .session_path = ad + "/auto-edit-session.json"
             }
             // PLAN-003 T-02: ws 根解析入 back(ws_root 兜底 "." 语义不变)。
-            .ws_dir = ws_root()
+            .ws_dir = ws_root().await
             .ws_name = file_basename(.ws_dir)
-            .tree_nodes = json.to_value(tree(.ws_dir, 4))
+            .tree_nodes = json.to_value(tree(.ws_dir, 4).await)
             .tree_expanded = ["src"]
             console_log("workspace: " + .ws_dir)
             .console = console_lines()
-            if env_str("AUTO_BENCH") == "1" {
+            if env_str("AUTO_BENCH").await == "1" {
                 print("BENCH bench_ws_loaded")
             }
             // PLAN-022 T-03: 帧探针 boot 臂（首帧段早采样——首个 update
             // 入口即 frame_bench 首触，present 值=首触→当时最近 present）。
-            if env_str("AUTO_BENCH") == "1" {
-                if env_str("AUTO_FRAME_BENCH") == "1" {
+            if env_str("AUTO_BENCH").await == "1" {
+                if env_str("AUTO_FRAME_BENCH").await == "1" {
                     .fprobe_begin = frame.begin_ms()
                     .fprobe_present = frame.present_ms()
                     .fprobe_n = .fprobe_n + 1
@@ -520,9 +520,9 @@ store EditorStore {
             // 全新启动）。脏内容/光标/滚动不恢复（§0 边界——cline/ccol 仅
             // 前向兼容位）。
             if .session_path != "" {
-                if exists(.session_path) {
+                if exists(.session_path).await {
                     try {
-                        let v = json.to_value(read_text(.session_path))
+                        let v = json.to_value(read_text(.session_path).await)
                         var sws str = v.ws_dir ?? ""
                         if sws == .ws_dir {
                             var stabs = v.tabs ?? []
@@ -533,7 +533,7 @@ store EditorStore {
                             for t in stabs {
                                 var p str = t.path ?? ""
                                 if p != "" {
-                                    if exists(p) {
+                                    if exists(p).await {
                                         var knum int = seq + 1
                                         .tabs.push({key: "tab-" + knum.str(), title: t.title ?? file_basename(p), path: p, dirty: false, bom: false, eol: "lf", readonly: false, loaded: false, cline: t.cline ?? 1, ccol: t.ccol ?? 1, big: false, ro_reason: "", src: ""})
                                         if act == seq {
@@ -583,7 +583,7 @@ store EditorStore {
                             // PLAN-018 T-05: warm_start 锚点标记（AUTO_BENCH
                             // 门控——会话恢复链墙钟段；恢复链在 bench_ws_loaded
                             // 之后执行，此标记为其机读端点。未设门零行为差异）。
-                            if env_str("AUTO_BENCH") == "1" {
+                            if env_str("AUTO_BENCH").await == "1" {
                                 print("BENCH bench_session_restored")
                             }
                         }
@@ -623,7 +623,7 @@ store EditorStore {
                 var la str = "auto"
                 if .tabs[.tab].big {
                     la = "plain"
-                } else if .tabs[.tab].loaded && env_str("AUTO_APE_ROOT") != "" {
+                } else if .tabs[.tab].loaded && env_str("AUTO_APE_ROOT").await != "" {
                     if .tabs[.tab].path.lower().ends_with(".toml") {
                         la = "ape:.toml"
                     }
@@ -693,8 +693,8 @@ store EditorStore {
             .tabs[i].dirty = true
             // PLAN-022 T-03: 帧探针 type 臂——键入帧 begin/上帧 present
             // 快照（latency=相邻样本 present−begin 差分，bench 侧协议）。
-            if env_str("AUTO_BENCH") == "1" {
-                if env_str("AUTO_FRAME_BENCH") == "1" {
+            if env_str("AUTO_BENCH").await == "1" {
+                if env_str("AUTO_FRAME_BENCH").await == "1" {
                     .fprobe_begin = frame.begin_ms()
                     .fprobe_present = frame.present_ms()
                     .fprobe_n = .fprobe_n + 1
@@ -708,8 +708,8 @@ store EditorStore {
         .CursorMoved(i) -> {
             // PLAN-022 T-03: 帧探针 scroll 臂——滚动/光标驱动帧采样
             // （fps=窗口内 distinct present 计数协议，bench 侧）。
-            if env_str("AUTO_BENCH") == "1" {
-                if env_str("AUTO_FRAME_BENCH") == "1" {
+            if env_str("AUTO_BENCH").await == "1" {
+                if env_str("AUTO_FRAME_BENCH").await == "1" {
                     .fprobe_begin = frame.begin_ms()
                     .fprobe_present = frame.present_ms()
                     .fprobe_n = .fprobe_n + 1
@@ -720,8 +720,8 @@ store EditorStore {
         }
         // PLAN-022 T-03: 帧探针 Tick 采样（首帧段帧值+空闲帧存在性）。
         .FrameProbeTick -> {
-            if env_str("AUTO_BENCH") == "1" {
-                if env_str("AUTO_FRAME_BENCH") == "1" {
+            if env_str("AUTO_BENCH").await == "1" {
+                if env_str("AUTO_FRAME_BENCH").await == "1" {
                     .fprobe_begin = frame.begin_ms()
                     .fprobe_present = frame.present_ms()
                     .fprobe_n = .fprobe_n + 1
@@ -865,9 +865,9 @@ store EditorStore {
             // PLAN-005 T-04: bench 挂载——AUTO_BENCH=1 时 AUTO_OPEN_PATH 兼作
             // ConsumeOpen 供料（桌面宿主 open_with 臂之外的第二通道；host
             // 免 UI 触发即可测打开链。未设门=零行为差异，矩阵回归保证）。
-            if env_str("AUTO_BENCH") == "1" {
+            if env_str("AUTO_BENCH").await == "1" {
                 if .auto_open_path == "" {
-                    .auto_open_path = env_str("AUTO_OPEN_PATH")
+                    .auto_open_path = env_str("AUTO_OPEN_PATH").await
                 }
             }
             if .auto_open_path != "" {
@@ -958,7 +958,7 @@ store EditorStore {
                     // -1→既有错误形承接）。
                     var fsize int = -1
                     try {
-                        let vsize = json.to_value(file_size(path))
+                        let vsize = json.to_value(file_size(path).await)
                         fsize = vsize.size ?? -1
                     } catch {
                         fsize = -1
@@ -982,7 +982,7 @@ store EditorStore {
                     } catch {
                         // guard no-op——last_external 已对齐，达标
                     }
-                    if env_str("AUTO_BENCH") == "1" {
+                    if env_str("AUTO_BENCH").await == "1" {
                         print("BENCH bench_open_start")
                     }
                     let total int = code_editor_load_file(key, path)
@@ -1031,7 +1031,7 @@ store EditorStore {
                         // 旧静默空 tab 语义）与「编码错误」（兜底形态）。
                         // widget 无禁编面（T-00 勘，§10-④）——边界=save
                         // 拦截+显著标注；替换符查看=上游 lossy want。
-                        if exists(path) {
+                        if exists(path).await {
                             var eidx int = -1
                             var j int = 0
                             while j < .tabs.len() {
@@ -1056,7 +1056,7 @@ store EditorStore {
                     }
                     .load_key = ""
                     console_log("loaded: " + path + " " + total.str() + " bytes")
-                    if env_str("AUTO_BENCH") == "1" {
+                    if env_str("AUTO_BENCH").await == "1" {
                         print("BENCH bench_open_done")
                     }
                 }
@@ -1084,13 +1084,13 @@ store EditorStore {
                 i = i + 1
             }
             if idx >= 0 {
-                let env = json.to_value(read_text_range(path, 0, 65536))
+                let env = json.to_value(read_text_range(path, 0, 65536).await)
                 let w str = env.text ?? ""
                 // BOM 检出：char_at 取码点（i32），经 .str() 字串化比对
                 // 「65279」——vm 轨精确；vue 轨 charAt 返 string、该分支
                 // 为装载位断点死分支（build-green 语义，生成器 natives
                 // 层无 match_count/char_at 数值面——T-06 vue 复验勘定）。
-                if w.char_at(0).str() == "65279" {
+                if w.len() > 0 && w.char_at(0).to_codepoint() == 65279 {
                     .tabs[idx].bom = true
                     .bom_prefix = w.substr(0, 3)
                     code_editor_edit(key, 0, 3, "")
@@ -1327,7 +1327,7 @@ store EditorStore {
                         // 无注解 any——中间 typed str 层会让 string 类型
                         // 传染字段访问，vue build TS2339，T-06 实勘教训；
                         // ProbeByteMeta 同款内联先例）。
-                        let v = json.to_value(search_files(.ws_dir, .find_effective, 500))
+                        let v = json.to_value(search_files(.ws_dir, .find_effective, 500).await)
                         .fif_results = v.results ?? []
                         .fif_count = v.count ?? 0
                         .fif_truncated = v.truncated ?? false
@@ -1358,7 +1358,7 @@ store EditorStore {
                         j = j + 1
                     }
                     if !found {
-                        if exists(p) {
+                        if exists(p).await {
                             store.OpenPath(p)
                             console_log("fif: open " + p)
                         }
@@ -1395,7 +1395,7 @@ store EditorStore {
                             let body str = code_editor_text(.active_key)
                             // json.to_value 内联包裹（vue 转译吸收面，FifSearch
                             // 同款；typed str 中间层=vue TS2339 根因）。
-                            let v = json.to_value(regex_replace(body, .find_effective, .find_replacement, true))
+                            let v = json.to_value(regex_replace(body, .find_effective, .find_replacement, true).await)
                             let out str = v.out ?? ""
                             let count int = v.count ?? 0
                             if count > 0 {
@@ -1461,7 +1461,7 @@ store EditorStore {
                     j = j + 1
                 }
                 body = body + ",\"recents\":[" + rarr + "]}"
-                write_text(.session_path, body)
+                write_text(.session_path, body).await
             }
         }
 
@@ -1485,7 +1485,7 @@ store EditorStore {
                         j = j + 1
                     }
                     if !found {
-                        if exists(p) {
+                        if exists(p).await {
                             store.OpenPath(p)
                             console_log("recent: open " + p)
                         }
@@ -1504,8 +1504,8 @@ store EditorStore {
             // PLAN-016: 缓冲区面板互斥（flag 已假时赋值零差异——既有
             // diff 行为路径零改动）。
             .diff_buf_open = false
-            var pa str = env_str("AUTO_DIFF_A")
-            var pb str = env_str("AUTO_DIFF_B")
+            var pa str = env_str("AUTO_DIFF_A").await
+            var pb str = env_str("AUTO_DIFF_B").await
             if pa != "" {
                 if pb != "" {
                     .diff_a = pa
@@ -1555,7 +1555,7 @@ store EditorStore {
                     if .diff_full {
                         ctxv = 100000
                     }
-                    let v = json.to_value(diff_files(.diff_a, .diff_b, ctxv))
+                    let v = json.to_value(diff_files(.diff_a, .diff_b, ctxv).await)
                     .diff_err = v.err ?? ""
                     if .diff_err == "" {
                         var capped list = []
@@ -1717,7 +1717,7 @@ store EditorStore {
                         // ——T-00③ 勘定成立随件落）。
                         .diff_badge_gate = true
                         try {
-                            let vs = json.to_value(file_size(.diff_a))
+                            let vs = json.to_value(file_size(.diff_a).await)
                             var fsz int = vs.size ?? -1
                             if fsz >= 0 {
                                 if fsz < 52428800 {
@@ -1842,17 +1842,23 @@ store EditorStore {
                         // PLAN-015 T-03: 内联态扫 irows（归属整数随投影
                         // 携带，命中式同式）；并排态扫 diff_rows——偏移
                         // 公式共用（行高 24px 双态同款）。
-                        var src = .diff_rows
                         var srcn int = .diff_rows_count
                         if .diff_vmode_inline {
-                            src = .diff_irows
                             srcn = .diff_irows_count
                         }
                         while ri < srcn {
                             if target < 0 {
-                                var r = src[ri]
-                                var lov int = r.lo ?? 0
-                                var rov int = r.ro ?? 0
+                                var lov int = 0
+                                var rov int = 0
+                                if .diff_vmode_inline {
+                                    var r = .diff_irows[ri]
+                                    lov = r.lo ?? 0
+                                    rov = r.ro ?? 0
+                                } else {
+                                    var r = .diff_rows[ri]
+                                    lov = r.lo ?? 0
+                                    rov = r.ro ?? 0
+                                }
                                 var hit bool = false
                                 if lov > 0 {
                                     if lov - 1 >= a1 {
@@ -1994,7 +2000,7 @@ store EditorStore {
 
         .DiffBypassTick -> {
             if !.diff_bypass_done {
-                var pa str = env_str("AUTO_DIFF_A")
+                var pa str = env_str("AUTO_DIFF_A").await
                 if pa != "" {
                     .diff_bypass_done = true
                     store.DiffOpen()
@@ -2009,8 +2015,8 @@ store EditorStore {
         .DirDiffOpen -> {
             // PLAN-016: 缓冲区面板互斥（同 DiffOpen 位——零行为差异面）。
             .diff_buf_open = false
-            var pa str = env_str("AUTO_DIRDIFF_A")
-            var pb str = env_str("AUTO_DIRDIFF_B")
+            var pa str = env_str("AUTO_DIRDIFF_A").await
+            var pb str = env_str("AUTO_DIRDIFF_B").await
             if pa != "" {
                 if pb != "" {
                     .dir_a = pa
@@ -2048,7 +2054,7 @@ store EditorStore {
         .DirDiffCompute -> {
             if .dir_a != "" {
                 if .dir_b != "" {
-                    let v = json.to_value(diff_dirs(.dir_a, .dir_b))
+                    let v = json.to_value(diff_dirs(.dir_a, .dir_b).await)
                     .dir_err = v.err ?? ""
                     .dir_has_err = .dir_err != ""
                     if .dir_err == "" {
@@ -2326,7 +2332,7 @@ store EditorStore {
 
         .DirBypassTick -> {
             if !.dir_bypass_done {
-                var pa str = env_str("AUTO_DIRDIFF_A")
+                var pa str = env_str("AUTO_DIRDIFF_A").await
                 if pa != "" {
                     .dir_bypass_done = true
                     store.DirDiffOpen()
@@ -2372,8 +2378,8 @@ store EditorStore {
         // =0→空序号分支）；1 基序号→0 基下标；越界/空序号 console 记零
         // 动作（绝不静默）。
         .DiffBufCompute -> {
-            var na int = .diff_buf_ia.to_int()
-            var nb int = .diff_buf_ib.to_int()
+            var na int = .diff_buf_ia.to(int)
+            var nb int = .diff_buf_ib.to(int)
             if na >= 1 {
                 if nb >= 1 {
                     if na <= .tab_count {
@@ -2406,7 +2412,7 @@ store EditorStore {
         .DiffBufRun -> {
             if .diff_buf_ka != "" {
                 if .diff_buf_kb != "" {
-                    let v = json.to_value(diff_buffers(.diff_buf_ka, .diff_buf_kb))
+                    let v = json.to_value(diff_buffers(.diff_buf_ka, .diff_buf_kb).await)
                     .diff_buf_err = v.err ?? ""
                     .diff_buf_has_err = .diff_buf_err != ""
                     if .diff_buf_err == "" {
@@ -2522,10 +2528,10 @@ store EditorStore {
         // DiffBufRun。单边残缺 console 记零动作（防矩阵悬挂）。
         .DiffBufBypassTick -> {
             if !.diff_buf_bypass_done {
-                var pa str = env_str("AUTO_DIFFBUF_A")
+                var pa str = env_str("AUTO_DIFFBUF_A").await
                 if pa != "" {
                     .diff_buf_bypass_done = true
-                    var pb str = env_str("AUTO_DIFFBUF_B")
+                    var pb str = env_str("AUTO_DIFFBUF_B").await
                     if pb != "" {
                         store.OpenPath(pa)
                         .diff_buf_ka = .active_key
@@ -2647,7 +2653,7 @@ store EditorStore {
                         console_log("diff: 编辑跳转（装载中——" + path + "）")
                     }
                 } else {
-                    if exists(path) {
+                    if exists(path).await {
                         store.OpenPath(path)
                         .diff_edit_key = .active_key
                         .diff_edit_pend = true
@@ -2872,7 +2878,7 @@ store EditorStore {
                             .dir_confirm_text = "覆盖右侧？ " + r.rel
                             .dir_confirm_open = true
                         } else {
-                            var ok bool = sync_copy(.dir_a + "/" + r.rel, .dir_b + "/" + r.rel, r.is_dir)
+                            var ok bool = sync_copy(.dir_a + "/" + r.rel, .dir_b + "/" + r.rel, r.is_dir).await
                             if ok {
                                 console_log("dirdiff: 已复制 →右 " + r.rel)
                                 store.DirDiffRefresh()
@@ -2904,7 +2910,7 @@ store EditorStore {
                             .dir_confirm_text = "覆盖左侧？ " + r.rel
                             .dir_confirm_open = true
                         } else {
-                            var ok bool = sync_copy(.dir_b + "/" + r.rel, .dir_a + "/" + r.rel, r.is_dir)
+                            var ok bool = sync_copy(.dir_b + "/" + r.rel, .dir_a + "/" + r.rel, r.is_dir).await
                             if ok {
                                 console_log("dirdiff: 已复制 →左 " + r.rel)
                                 store.DirDiffRefresh()
@@ -2960,16 +2966,16 @@ store EditorStore {
             var rel str = .dir_pending_rel
             var ok bool = false
             if op == "copy_r" {
-                ok = sync_copy(.dir_a + "/" + rel, .dir_b + "/" + rel, .dir_pending_dir)
+                ok = sync_copy(.dir_a + "/" + rel, .dir_b + "/" + rel, .dir_pending_dir).await
             }
             if op == "copy_l" {
-                ok = sync_copy(.dir_b + "/" + rel, .dir_a + "/" + rel, .dir_pending_dir)
+                ok = sync_copy(.dir_b + "/" + rel, .dir_a + "/" + rel, .dir_pending_dir).await
             }
             if op == "del_a" {
-                ok = sync_delete(.dir_a + "/" + rel, .dir_pending_dir)
+                ok = sync_delete(.dir_a + "/" + rel, .dir_pending_dir).await
             }
             if op == "del_b" {
-                ok = sync_delete(.dir_b + "/" + rel, .dir_pending_dir)
+                ok = sync_delete(.dir_b + "/" + rel, .dir_pending_dir).await
             }
             if ok {
                 console_log("dirdiff: 已执行 " + op + " " + rel)
@@ -3007,7 +3013,7 @@ store EditorStore {
             // Plan 420 P2: AUTO_OPEN_PATH 环境变量旁路(测试构建语义,prod
             // 忽略)—— 阻塞式 rfd 对话框无法被 MCP 驱动的盲区由此打通。
             // PLAN-003 T-02: env 读入 back(env_str),front 零 Env.get。
-            var p str = env_str("AUTO_OPEN_PATH")
+            var p str = env_str("AUTO_OPEN_PATH").await
             if p == "" {
                 p = dialog_open(".at, .au, .rs, .txt")
             }
@@ -3023,7 +3029,7 @@ store EditorStore {
             if .tab_count > 0 {
                 if .path_active == "" {
                     // Plan 420 P2: AUTO_SAVE_PATH 旁路(与 AUTO_OPEN_PATH 同型)。
-                    var p str = env_str("AUTO_SAVE_PATH")
+                    var p str = env_str("AUTO_SAVE_PATH").await
                     if p == "" {
                         p = dialog_save("untitled.at")
                     }
@@ -3095,7 +3101,7 @@ store EditorStore {
                                 out = out.replace("\r\n", "\n").replace("\r", "\n").replace("\n", "\r")
                             }
                         }
-                        write_text(.tabs[i].path, out)
+                        write_text(.tabs[i].path, out).await
                         .tabs[i].dirty = false
                         // PLAN-017 T-02: 保存感知钩子（normal 臂同位）。
                         store.DiffSaveHook(i)
@@ -3195,7 +3201,7 @@ store EditorStore {
                 i = i + 1
             }
             if !found {
-                if exists(full) {
+                if exists(full).await {
                     store.OpenPath(full)
                     console_log("open: " + full)
                 }
