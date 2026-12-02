@@ -623,6 +623,10 @@ store EditorStore {
                 var la str = "auto"
                 if .tabs[.tab].big {
                     la = "plain"
+                } else if .tabs[.tab].loaded && env_str("AUTO_APE_ROOT") != "" {
+                    if .tabs[.tab].path.lower().ends_with(".toml") {
+                        la = "ape:.toml"
+                    }
                 }
                 .lang_active = la
                 .big_hint = ""
@@ -1000,6 +1004,9 @@ store EditorStore {
                         }
                         if lidx >= 0 {
                             .tabs[lidx].loaded = true
+                            if .tab == lidx {
+                                store.SyncByteMeta()
+                            }
                             // PLAN-014 T-06: 光标恢复应用启用（010 前
                             // 向兼容位转正——供② code_editor_set_cursor
                             // 端点，PLAN-701）。cline/ccol 会话持久化

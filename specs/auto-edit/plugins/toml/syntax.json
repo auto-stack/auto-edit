@@ -1,0 +1,6 @@
+[
+    { "word": "true", "category": "constant" },
+    { "word": "false", "category": "constant" },
+    { "word": "inf", "category": "number" },
+    { "word": "nan", "category": "number" }
+]

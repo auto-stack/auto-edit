@@ -1,0 +1,9 @@
+{
+    schema: "ape.plugin/v1"
+    id: "autoedit.toml"
+    version: "1.0.0"
+    point: "editor.syntax/v1"
+    language: "toml"
+    suffix: ".toml"
+    payload: "resource"
+}
