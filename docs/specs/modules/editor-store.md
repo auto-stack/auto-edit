@@ -350,3 +350,9 @@ loaded=false/src 恒空，仅激活 tab 首轮装载、其余 TabActivate 懒装
 
 **检测器口径**：白名单五件封闭集**零变更**（护栏=前置门，不动读出
 位；探测链走 back file_size，零 `code_editor_text` 新面）。
+
+## 本地 TOML 高亮包
+
+Windows 原生窗口设置 `AUTO_APE_ROOT` 后，已完成加载、文件名后缀为 `.toml` 的普通标签页走 `editor.syntax/v1`。后缀比较忽略 ASCII 大小写。大文件的 plain 判定优先，初始未加载帧也无需读取插件载荷。其他后缀沿用原编辑器语言提示。
+
+在同一目录用 `auto-ape` 更新、回滚或卸载后，当前标注文档会重着色或回落到基础文本，编辑缓冲、选区和撤销由编辑器保有。包未安装、加载失败或结果不合规时仍可编辑。安装及管理步骤见 [TOML 本地包](../../../specs/auto-edit/plugins/toml/README.md)。
