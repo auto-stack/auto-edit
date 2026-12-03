@@ -1,0 +1,6 @@
+[
+  { "prefix": "# ", "level": 1 },
+  { "prefix": "## ", "level": 2 },
+  { "prefix": "### ", "level": 3 },
+  { "prefix": "#### ", "level": 4 }
+]

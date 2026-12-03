@@ -113,6 +113,8 @@ store EditorStore {
         // （big→"plain"=syntect 旁路[highlight.rs 白名单]，否则 "auto"；
         // SyncByteMeta 重算，app.at Ident 绑定已证面[search prop 同形]）。
         var lang_active str = "auto"
+        var outline_json str = "[]"
+        var outline_jump_line int = 0
         // PLAN-013 T-03: 护栏状态栏提示位（三命令拦截位写入；SyncByteMeta
         // 清零=切 tab/结构变更自然消退——绝不静默纪律的显示面）。
         var big_hint str = ""
@@ -631,6 +633,8 @@ store EditorStore {
                         la = "ape:.json"
                     } else if lp.ends_with(".py") {
                         la = "ape:.py"
+                    } else if lp.ends_with(".md") {
+                        la = "ape:.md"
                     }
                 }
                 .lang_active = la
@@ -663,6 +667,25 @@ store EditorStore {
                 .big_active = false
                 .readonly_label = ""
                 .eol_label = "LF"
+            }
+        }
+
+        .RefreshOutline -> {
+            if .tab >= 0 && .tab < .tabs.len() && .tabs[.tab].loaded {
+                .outline_json = code_editor_ape_outline(.tabs[.tab].key)
+            } else {
+                .outline_json = "[]"
+            }
+        }
+
+        .OutlineJump -> {
+            var line int = .outline_jump_line
+            if .tab >= 0 && .tab < .tabs.len() && .tabs[.tab].loaded {
+                code_editor_set_cursor(.tabs[.tab].key, line, 0)
+                .tabs[.tab].cline = line + 1
+                .tabs[.tab].ccol = 1
+                .line = line + 1
+                .col = 1
             }
         }
 

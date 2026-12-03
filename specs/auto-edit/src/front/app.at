@@ -884,6 +884,8 @@ widget App {
         .ActUndo -> { store.ActUndo() }
         .ActRedo -> { store.ActRedo() }
         .ActSelectAll -> { store.ActSelectAll() }
+        .ActRefreshOutline -> { store.RefreshOutline() }
+        .ActOutlineJump -> { store.OutlineJump() }
         // PLAN-008 T-03: 行尾转换三命令（薄委托进 store 转换链）。
         .ActEolCrlf -> { store.EolConvertRequest("crlf") }
         .ActEolLf -> { store.EolConvertRequest("lf") }

@@ -1,0 +1,9 @@
+{
+    schema: "ape.plugin/v1"
+    id: "ape.outline.markdown"
+    version: "0.1.0"
+    point: "editor.outline/v1"
+    language: "markdown"
+    suffix: ".md"
+    payload: "resource"
+}
