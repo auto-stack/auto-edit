@@ -363,3 +363,8 @@ JSON 与 Python 本地包使用 `treesitter_query` 载荷绑定宿主内置 `jso
   - `RefreshOutline`（经 `app.at` `.ActRefreshOutline` 转发）调用 `code_editor_ape_outline(.tabs[.tab].key)` 更新 `outline_json`。
   - `OutlineJump`（经 `app.at` `.ActOutlineJump` 转发）读取 `outline_jump_line` 并调用 `code_editor_set_cursor(.tabs[.tab].key, line, 0)` 跳转光标，同步更新 `.line` / `.col` 与当前 tab 持久化游标，不修改文档正文或撤销栈。
 - **本地 Markdown 大纲包**：示例包位于 `specs/auto-edit/plugins/outline/{plugin.at,outline.json,README.md}`（`point: "editor.outline/v1"`, `suffix: ".md"`, `payload: "resource"`），同包可直接安装到 `autoedit` 与 `autodown` 两宿主。
+
+## 远端目录安装与离线回退（PLAN-1200, SD-02）
+
+- **单源远端生命周期**：Windows 原生窗口设置 `AUTO_APE_ROOT` 后，通过 `auto-ape` 管理端 `remote-set` / `remote-list` / `remote-install` / `remote-update` / `rollback` 安装与切换已签名远端包（如 `third.toml` v1→v2→rollback v1），AutoEdit 已打开的对应后缀标签页随目录修订自动重着色，编辑缓冲与撤销栈保持不受影响。
+- **故障零推进与离线保活**：远端下载遇到 `Content-Length` 截断、摘要不匹配、目录/清单字段错配、未签名（开启 `require_signed` 时）、302 重定向或未配置远端源时，均在暂存阶段拒绝，活动目录与窗口高亮保持最后授权版本；断网后重启 AutoEdit 仍恢复最后授权版本，已撤销版本在离线状态下继续被拒绝（由 `specs/auto-edit/tests/ape_remote_catalog.py` 端到端验证）。
