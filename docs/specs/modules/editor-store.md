@@ -368,3 +368,8 @@ JSON 与 Python 本地包使用 `treesitter_query` 载荷绑定宿主内置 `jso
 
 - **单源远端生命周期**：Windows 原生窗口设置 `AUTO_APE_ROOT` 后，通过 `auto-ape` 管理端 `remote-set` / `remote-list` / `remote-install` / `remote-update` / `rollback` 安装与切换已签名远端包（如 `third.toml` v1→v2→rollback v1），AutoEdit 已打开的对应后缀标签页随目录修订自动重着色，编辑缓冲与撤销栈保持不受影响。
 - **故障零推进与离线保活**：远端下载遇到 `Content-Length` 截断、摘要不匹配、目录/清单字段错配、未签名（开启 `require_signed` 时）、302 重定向或未配置远端源时，均在暂存阶段拒绝，活动目录与窗口高亮保持最后授权版本；断网后重启 AutoEdit 仍恢复最后授权版本，已撤销版本在离线状态下继续被拒绝（由 `specs/auto-edit/tests/ape_remote_catalog.py` 端到端验证）。
+
+## 双向宿主 ABI v2：命令、诊断与撤销安全原子编辑（PLAN-1208, SD-02）
+
+- **命令与诊断桥接**：`auto-ui-runtime` `CodeEditorCore` 新增 `ape_diagnostics: Mutex<ape::EditorDiagnostics>`、`code_editor_ape_diagnostics(key)` 与 `registered_commands(catalog, store)`，支持从 `editor.command/v1` 包读取已校验命令描述符，并将结构化诊断（`DiagnosticItem[]`）安全绑定当前文档修订。
+- **撤销安全原子编辑事务**：`CodeEditorCore::apply_ape_action` 强制校验 `editor.edit` 权限、`base_revision == core.revision()` 乐观并发版本及升序不重叠 UTF-8 字符边界；通过单次 `cosmic_text::Edit` `start_change()..finish_change()` 事务逆序应用 `TextEdit[]`，同步更新 `doc` rope、递增 `revision`、推送增量并清除过期诊断，保证单步 `Ctrl+Z` / `do_undo()` 完整原子回退；过期修订、重叠区间与缺权调用均被拒绝且正文零破坏。
