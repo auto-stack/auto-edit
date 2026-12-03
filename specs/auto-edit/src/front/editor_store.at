@@ -624,8 +624,13 @@ store EditorStore {
                 if .tabs[.tab].big {
                     la = "plain"
                 } else if .tabs[.tab].loaded && env_str("AUTO_APE_ROOT").await != "" {
-                    if .tabs[.tab].path.lower().ends_with(".toml") {
+                    var lp str = .tabs[.tab].path.lower()
+                    if lp.ends_with(".toml") {
                         la = "ape:.toml"
+                    } else if lp.ends_with(".json") {
+                        la = "ape:.json"
+                    } else if lp.ends_with(".py") {
+                        la = "ape:.py"
                     }
                 }
                 .lang_active = la

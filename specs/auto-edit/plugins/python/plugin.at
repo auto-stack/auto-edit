@@ -1,0 +1,11 @@
+{
+    schema: "ape.plugin/v1"
+    id: "autoedit.python"
+    version: "1.0.0"
+    point: "editor.syntax/v1"
+    language: "python"
+    suffix: ".py"
+    payload: "treesitter_query"
+    parser: "python"
+    parser_abi: 15
+}

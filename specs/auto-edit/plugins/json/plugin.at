@@ -1,0 +1,11 @@
+{
+    schema: "ape.plugin/v1"
+    id: "autoedit.json"
+    version: "1.0.0"
+    point: "editor.syntax/v1"
+    language: "json"
+    suffix: ".json"
+    payload: "treesitter_query"
+    parser: "json"
+    parser_abi: 14
+}
