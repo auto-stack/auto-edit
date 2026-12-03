@@ -351,8 +351,8 @@ loaded=false/src 恒空，仅激活 tab 首轮装载、其余 TabActivate 懒装
 **检测器口径**：白名单五件封闭集**零变更**（护栏=前置门，不动读出
 位；探测链走 back file_size，零 `code_editor_text` 新面）。
 
-## 本地 TOML 高亮包
+## 本地语言高亮包（TOML、JSON 与 Python）
 
-Windows 原生窗口设置 `AUTO_APE_ROOT` 后，已完成加载、文件名后缀为 `.toml` 的普通标签页走 `editor.syntax/v1`。后缀比较忽略 ASCII 大小写。大文件的 plain 判定优先，初始未加载帧也无需读取插件载荷。其他后缀沿用原编辑器语言提示。
+Windows 原生窗口设置 `AUTO_APE_ROOT` 后，已完成加载、文件名后缀为 `.toml`、`.json` 或 `.py` 的普通标签页走 `editor.syntax/v1`（未设置 `AUTO_APE_ROOT` 时维持默认 `ts-off/ts-on`）。后缀比较忽略 ASCII 大小写。大文件的 plain 判定优先，初始未加载帧也无需读取插件载荷。其他后缀沿用原编辑器语言提示。
 
-在同一目录用 `auto-ape` 更新、回滚或卸载后，当前标注文档会重着色或回落到基础文本，编辑缓冲、选区和撤销由编辑器保有。包未安装、加载失败或结果不合规时仍可编辑。安装及管理步骤见 [TOML 本地包](../../../specs/auto-edit/plugins/toml/README.md)。
+JSON 与 Python 本地包使用 `treesitter_query` 载荷绑定宿主内置 `json`（ABI 14）与 `python`（ABI 15）parser；未安装匹配包或离线缺包时保持基础显示与可编辑撤销。在同一目录通过宿主准入入口（`auto-ui-tool ape` / `auto-ape`）更新、回滚或卸载后，当前标注文档会重着色或回落到基础文本，编辑缓冲、选区和撤销由编辑器保有。安装及管理步骤见 [TOML 本地包](../../../specs/auto-edit/plugins/toml/README.md)、[JSON 本地包](../../../specs/auto-edit/plugins/json/README.md) 与 [Python 本地包](../../../specs/auto-edit/plugins/python/README.md)。RQHost 渲染拓扑与原生 DLL 分发仍由[供⑭](../../upstream/2026-09-m4-perf-unblock-supply.md)产品排程门控。
