@@ -378,3 +378,8 @@ JSON 与 Python 本地包使用 `treesitter_query` 载荷绑定宿主内置 `jso
 
 - **补全与悬停事务桥接**：`auto-ui-runtime` 新增 `apply_intelligence_response` 与 `admit_package_for_host` 对 `language.intelligence/v1` / `language.lsp/v1` 的准入校验；补全候选与格式化编辑经 `base_revision` 与 `editor.edit` 校验后走 `apply_ape_action` 单步可撤销应用，过期修订静默拒绝且正文零破坏。
 - **受控 LSP 生命周期**：外部 LSP 子进程受 `process.lsp` 权限、命令白名单、可选 SHA-256 与工作区根绑定约束，卸载或异常退出时隔离回收而不影响编辑缓冲。
+
+## 宿主内可视化插件市场、权限增权审批与运行监控（PLAN-1213, SD-02）
+
+- **宿主市场视图（`auto-ui-runtime::ui::code_editor::core::ape`）**：`MarketplaceHostView` 聚合已安装列表（`MarketplaceInstalledItem`）、搜索结果、侧载入口、待批增权请求（`MarketplacePendingApproval`）及运行态监控指标（`MarketplaceMonitorItem`：生命周期、状态、燃料耗用、异常计数、停用控制）。
+- **权限增权审批与单步切换**：插件更新或侧载若新增未授权敏感权限，进入 `pending_approvals` 等待显式批准后方可激活；宿主面板支持一键停用、启用与卸载并同步更新 `ApeUiMountRegistry`。
