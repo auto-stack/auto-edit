@@ -373,3 +373,8 @@ JSON 与 Python 本地包使用 `treesitter_query` 载荷绑定宿主内置 `jso
 
 - **命令与诊断桥接**：`auto-ui-runtime` `CodeEditorCore` 新增 `ape_diagnostics: Mutex<ape::EditorDiagnostics>`、`code_editor_ape_diagnostics(key)` 与 `registered_commands(catalog, store)`，支持从 `editor.command/v1` 包读取已校验命令描述符，并将结构化诊断（`DiagnosticItem[]`）安全绑定当前文档修订。
 - **撤销安全原子编辑事务**：`CodeEditorCore::apply_ape_action` 强制校验 `editor.edit` 权限、`base_revision == core.revision()` 乐观并发版本及升序不重叠 UTF-8 字符边界；通过单次 `cosmic_text::Edit` `start_change()..finish_change()` 事务逆序应用 `TextEdit[]`，同步更新 `doc` rope、递增 `revision`、推送增量并清除过期诊断，保证单步 `Ctrl+Z` / `do_undo()` 完整原子回退；过期修订、重叠区间与缺权调用均被拒绝且正文零破坏。
+
+## 语言智能补全/悬停与受控 LSP 托管集成（PLAN-1211, SD-02）
+
+- **补全与悬停事务桥接**：`auto-ui-runtime` 新增 `apply_intelligence_response` 与 `admit_package_for_host` 对 `language.intelligence/v1` / `language.lsp/v1` 的准入校验；补全候选与格式化编辑经 `base_revision` 与 `editor.edit` 校验后走 `apply_ape_action` 单步可撤销应用，过期修订静默拒绝且正文零破坏。
+- **受控 LSP 生命周期**：外部 LSP 子进程受 `process.lsp` 权限、命令白名单、可选 SHA-256 与工作区根绑定约束，卸载或异常退出时隔离回收而不影响编辑缓冲。
