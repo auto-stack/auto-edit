@@ -53,6 +53,7 @@ auto-lang/blueprints（路径相对运行目录，主检出需同居 D:/autostac
 | [modules/back-api.md](modules/back-api.md) | front/back 边界契约（六 #[api]/引擎切换/fs 收口） |
 | [modules/perf-measurement.md](modules/perf-measurement.md) | 测量模式阶梯与工具链（perf/bench/预算断言/上游阻塞） |
 | [reviews/index.md](reviews/index.md) | 计划-收据索引（P001..P006） |
+| [003-ape-lightweight-ide-extensions.md](../designs/003-ape-lightweight-ide-extensions.md) | APE 轻量工作台扩展蓝图（`parsergen`/LSP Outline/`auto-lang-dev`/Diff 插件族与 [APE 交付路线](../../../auto-lang/docs/design/strategy/ape-delivery-roadmap.md) Wave VI 指针） |
 
 ## 计划与规范的关系（流程约定）
 
