@@ -207,6 +207,51 @@ widget App {
                     if .store.recents_count == 0 {
                         text "（空）" { style: "text-[11px] text-muted-foreground px-1" }
                     }
+                    // PLAN-1227: PLUGINS (APE) 宿主市场 / UI 面板 / 权限审批 / [DEV] 实时监控
+                    col (style: "border-t border-border mt-2 pt-2 gap-1") {
+                        row (style: "items-center justify-between px-1") {
+                            text "PLUGINS (APE)" { style: "text-[11px] text-muted-foreground tracking-wider" }
+                            button (text: "刷新", variant: "text") {
+                                onclick: .ActApeRefresh
+                                style: "h-5 px-1 text-[10px] text-muted-foreground"
+                            }
+                        }
+                        text .store.ape_summary { style: "text-[11px] text-muted-foreground px-1" }
+                        if .store.ape_panel_title != "" {
+                            col (style: "bg-muted/40 rounded p-1.5 gap-0.5") {
+                                text .store.ape_panel_title { style: "text-[11px] font-medium text-foreground" }
+                                text .store.ape_panel_text { style: "text-[11px] text-muted-foreground" }
+                                row (style: "gap-1 pt-1") {
+                                    button (text: "停用", variant: "outline") {
+                                        onclick: .ActApeRevoke
+                                        style: "h-5 px-1.5 text-[10px]"
+                                    }
+                                    button (text: "启用", variant: "outline") {
+                                        onclick: .ActApeAuthorize
+                                        style: "h-5 px-1.5 text-[10px]"
+                                    }
+                                }
+                            }
+                        }
+                        if .store.ape_pending_id != "" {
+                            col (style: "bg-amber-500/10 border border-amber-500/30 rounded p-1.5 gap-1") {
+                                text .store.ape_pending_id { style: "text-[11px] font-medium text-amber-400" }
+                                text .store.ape_pending_perms { style: "text-[10px] text-muted-foreground" }
+                                button (text: "批准权限", variant: "outline") {
+                                    onclick: .ActApeApprove
+                                    style: "h-5 px-1.5 text-[10px]"
+                                }
+                            }
+                        }
+                        if .store.ape_dev_badge != "" {
+                            col (style: "bg-emerald-500/10 border border-emerald-500/30 rounded p-1.5 gap-0.5") {
+                                text .store.ape_dev_badge { style: "text-[11px] font-medium text-emerald-400" }
+                                if .store.ape_dev_diag != "" {
+                                    text .store.ape_dev_diag { style: "text-[10px] text-red-400" }
+                                }
+                            }
+                        }
+                    }
                 }
                 col (style: "flex-1 overflow-hidden") {
                     row (style: "h-8 items-center bg-muted/30 shrink-0 w-full gap-0") {
@@ -886,6 +931,12 @@ widget App {
         .ActSelectAll -> { store.ActSelectAll() }
         .ActRefreshOutline -> { store.RefreshOutline() }
         .ActOutlineJump -> { store.OutlineJump() }
+        .ActApeRefresh -> { store.ApeRefresh() }
+        .ActApeSideload -> { store.ApeSideload() }
+        .ActApeApprove -> { store.ApeApprovePending() }
+        .ActApeRevoke -> { store.ApeRevokeTarget() }
+        .ActApeAuthorize -> { store.ApeAuthorizeTarget() }
+        .ActApeUninstall -> { store.ApeUninstallTarget() }
         // PLAN-008 T-03: 行尾转换三命令（薄委托进 store 转换链）。
         .ActEolCrlf -> { store.EolConvertRequest("crlf") }
         .ActEolLf -> { store.EolConvertRequest("lf") }

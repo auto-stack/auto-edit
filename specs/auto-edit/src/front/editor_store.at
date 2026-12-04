@@ -115,6 +115,18 @@ store EditorStore {
         var lang_active str = "auto"
         var outline_json str = "[]"
         var outline_jump_line int = 0
+        // PLAN-1227: APE 宿主市场 / UI 面板 / 增权审批 / [DEV] 沙箱实时状态
+        var ape_state_json str = "{}"
+        var ape_summary str = "0 plugins (0 panels)"
+        var ape_panel_title str = ""
+        var ape_panel_text str = ""
+        var ape_pending_id str = ""
+        var ape_pending_perms str = ""
+        var ape_dev_badge str = ""
+        var ape_dev_gen int = 0
+        var ape_dev_diag str = ""
+        var ape_sideload_path str = ""
+        var ape_target_id str = ""
         // PLAN-013 T-03: 护栏状态栏提示位（三命令拦截位写入；SyncByteMeta
         // 清零=切 tab/结构变更自然消退——绝不静默纪律的显示面）。
         var big_hint str = ""
@@ -687,6 +699,101 @@ store EditorStore {
                 .line = line + 1
                 .col = 1
             }
+        }
+
+        .ApeRefresh -> {
+            .ape_state_json = code_editor_ape_state()
+            try {
+                let v = json.to_value(.ape_state_json)
+                .ape_summary = v.summary ?? "0 plugins (0 panels)"
+                .ape_panel_title = v.panel_title ?? ""
+                .ape_panel_text = v.panel_text ?? ""
+                .ape_pending_id = v.pending_id ?? ""
+                .ape_pending_perms = v.pending_perms ?? ""
+                .ape_dev_badge = v.dev_badge ?? ""
+                .ape_dev_gen = v.dev_gen ?? 0
+                .ape_dev_diag = v.dev_diag ?? ""
+            } catch e {}
+        }
+
+        .ApeSideload -> {
+            var req str = "{\"op\":\"sideload\",\"path\":\"" + json_escape(.ape_sideload_path) + "\"}"
+            .ape_state_json = code_editor_ape_action(req)
+            try {
+                let v = json.to_value(.ape_state_json)
+                .ape_summary = v.summary ?? .ape_summary
+                .ape_panel_title = v.panel_title ?? ""
+                .ape_panel_text = v.panel_text ?? ""
+                .ape_pending_id = v.pending_id ?? ""
+                .ape_pending_perms = v.pending_perms ?? ""
+                .ape_dev_badge = v.dev_badge ?? ""
+                .ape_dev_gen = v.dev_gen ?? 0
+                .ape_dev_diag = v.dev_diag ?? ""
+            } catch e {}
+        }
+
+        .ApeApprovePending -> {
+            var req str = "{\"op\":\"approve\",\"id\":\"" + json_escape(.ape_pending_id) + "\"}"
+            .ape_state_json = code_editor_ape_action(req)
+            try {
+                let v = json.to_value(.ape_state_json)
+                .ape_summary = v.summary ?? .ape_summary
+                .ape_panel_title = v.panel_title ?? ""
+                .ape_panel_text = v.panel_text ?? ""
+                .ape_pending_id = v.pending_id ?? ""
+                .ape_pending_perms = v.pending_perms ?? ""
+                .ape_dev_badge = v.dev_badge ?? ""
+                .ape_dev_gen = v.dev_gen ?? 0
+                .ape_dev_diag = v.dev_diag ?? ""
+            } catch e {}
+        }
+
+        .ApeRevokeTarget -> {
+            var req str = "{\"op\":\"revoke\",\"id\":\"" + json_escape(.ape_target_id) + "\"}"
+            .ape_state_json = code_editor_ape_action(req)
+            try {
+                let v = json.to_value(.ape_state_json)
+                .ape_summary = v.summary ?? .ape_summary
+                .ape_panel_title = v.panel_title ?? ""
+                .ape_panel_text = v.panel_text ?? ""
+                .ape_pending_id = v.pending_id ?? ""
+                .ape_pending_perms = v.pending_perms ?? ""
+                .ape_dev_badge = v.dev_badge ?? ""
+                .ape_dev_gen = v.dev_gen ?? 0
+                .ape_dev_diag = v.dev_diag ?? ""
+            } catch e {}
+        }
+
+        .ApeAuthorizeTarget -> {
+            var req str = "{\"op\":\"authorize\",\"id\":\"" + json_escape(.ape_target_id) + "\"}"
+            .ape_state_json = code_editor_ape_action(req)
+            try {
+                let v = json.to_value(.ape_state_json)
+                .ape_summary = v.summary ?? .ape_summary
+                .ape_panel_title = v.panel_title ?? ""
+                .ape_panel_text = v.panel_text ?? ""
+                .ape_pending_id = v.pending_id ?? ""
+                .ape_pending_perms = v.pending_perms ?? ""
+                .ape_dev_badge = v.dev_badge ?? ""
+                .ape_dev_gen = v.dev_gen ?? 0
+                .ape_dev_diag = v.dev_diag ?? ""
+            } catch e {}
+        }
+
+        .ApeUninstallTarget -> {
+            var req str = "{\"op\":\"uninstall\",\"id\":\"" + json_escape(.ape_target_id) + "\"}"
+            .ape_state_json = code_editor_ape_action(req)
+            try {
+                let v = json.to_value(.ape_state_json)
+                .ape_summary = v.summary ?? .ape_summary
+                .ape_panel_title = v.panel_title ?? ""
+                .ape_panel_text = v.panel_text ?? ""
+                .ape_pending_id = v.pending_id ?? ""
+                .ape_pending_perms = v.pending_perms ?? ""
+                .ape_dev_badge = v.dev_badge ?? ""
+                .ape_dev_gen = v.dev_gen ?? 0
+                .ape_dev_diag = v.dev_diag ?? ""
+            } catch e {}
         }
 
         .TabActivate(i) -> {

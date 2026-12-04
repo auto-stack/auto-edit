@@ -383,3 +383,8 @@ JSON 与 Python 本地包使用 `treesitter_query` 载荷绑定宿主内置 `jso
 
 - **宿主市场视图（`auto-ui-runtime::ui::code_editor::core::ape`）**：`MarketplaceHostView` 聚合已安装列表（`MarketplaceInstalledItem`）、搜索结果、侧载入口、待批增权请求（`MarketplacePendingApproval`）及运行态监控指标（`MarketplaceMonitorItem`：生命周期、状态、燃料耗用、异常计数、停用控制）。
 - **权限增权审批与单步切换**：插件更新或侧载若新增未授权敏感权限，进入 `pending_approvals` 等待显式批准后方可激活；宿主面板支持一键停用、启用与卸载并同步更新 `ApeUiMountRegistry`。
+
+## AutoEdit 桌面真窗 PLUGINS (APE) 面板与 9925/9926 控制契约（PLAN-1227, SD-02）
+
+- **`auto-lang-core` natives `9925`/`9926`**：新增 `code_editor_ape_state()` 与 `code_editor_ape_action(action_json)`，由 `auto-ui-runtime` 聚合已安装列表、待批增权、`ApeUiMountRegistry` 挂载的 `ui.panel/v1` 与 `<AUTO_APE_ROOT>/dev-sandbox/state.json` 只读状态，并分派 `refresh`/`sideload`/`approve`/`revoke`/`authorize`/`uninstall` 动作。
+- **`editor_store.at` + `app.at` 实窗 UI**：在左栏根视图呈现 `PLUGINS (APE)` 区块（已挂载 UI 面板卡片、待批权限提示与 `批准权限` 按钮、`[DEV]` 实时沙箱徽标与诊断、刷新/停用/启用切换），并经 `ape_last_mile.py` 在 Windows 原生桌面真窗完成端到端验收。
