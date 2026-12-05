@@ -366,6 +366,24 @@ store EditorStore {
         var diff_buf_live_pend bool = false
         var diff_badge str = ""
         var diff_badge_gate bool = false
+        // PLAN-030: APE Wave VI-A1 Diff 扩展状态面（diff.provider/v1 +
+        // diff.filter/v1）。AUTO_APE_ROOT 非空时 DiffCompute 改走 9928
+        // code_editor_ape_diff；未设时维持既有 9915 diff_files 零扰动。
+        var diff_provider_id str = "auto"
+        var diff_filter_id str = "auto"
+        var diff_hide_unimportant bool = false
+        var diff_provider_native bool = false
+        var diff_ape_enabled bool = false
+        var diff_active_provider str = ""
+        var diff_active_filter str = ""
+        var diff_ape_notice str = ""
+        var diff_ape_degraded bool = false
+        var diff_important_adds int = 0
+        var diff_important_dels int = 0
+        var diff_unimportant_hunks int = 0
+        var diff_catalog_json str = ""
+        var diff_catalog_providers int = 0
+        var diff_catalog_filters int = 0
     }
 
     msg {
@@ -425,6 +443,9 @@ store EditorStore {
         // front 投影重建——零 back 调用零重比，AC-02 断言面）；
         // DiffBuildIrows=投影重建内部收口（toggle/compute 尾段双调用位）。
         DiffToggleView, DiffBuildIrows, DiffToggleFull,
+        // PLAN-030: APE Diff 目录查询、语义/原生切换、过滤切换与忽略次要开关。
+        DiffApeCatalogRefresh, DiffToggleProvider, DiffToggleFilter,
+        DiffToggleHideUnimportant,
         // PLAN-011 T-02: env 旁路 Tick 消费臂（AUTO_DIFF_A 在档时首拍
         // 自开——矩阵驱动面确定性保障；menubar 展开项不进 vtree 实勘
         // 2044 复认+键盘路径 AltGr 疑虑，双双不可作矩阵依赖）。
@@ -1690,9 +1711,35 @@ store EditorStore {
                     if .diff_full {
                         ctxv = 100000
                     }
-                    let v = json.to_value(diff_files(.diff_a, .diff_b, ctxv).await)
+                    var ape_root str = env_str("AUTO_APE_ROOT").await
+                    var raw_env str = ""
+                    if ape_root != "" {
+                        .diff_ape_enabled = true
+                        raw_env = code_editor_ape_diff(.diff_a, .diff_b, ctxv, .diff_provider_id, .diff_filter_id, .diff_hide_unimportant)
+                    } else {
+                        .diff_ape_enabled = false
+                        raw_env = diff_files(.diff_a, .diff_b, ctxv).await
+                    }
+                    let v = json.to_value(raw_env)
                     .diff_err = v.err ?? ""
                     if .diff_err == "" {
+                        .diff_active_provider = v.active_provider ?? ""
+                        .diff_active_filter = v.active_filter ?? ""
+                        .diff_important_adds = v.important_adds ?? (v.adds ?? 0)
+                        .diff_important_dels = v.important_dels ?? (v.dels ?? 0)
+                        .diff_unimportant_hunks = v.unimportant_hunks ?? 0
+                        .diff_ape_degraded = false
+                        .diff_ape_notice = ""
+                        try {
+                            var deg bool = v.ape_notice.degraded ?? false
+                            if deg {
+                                .diff_ape_degraded = true
+                                var ncode str = v.ape_notice.code ?? "fallback"
+                                var nmsg str = v.ape_notice.message ?? ""
+                                .diff_ape_notice = ncode + ": " + nmsg
+                            }
+                        } catch {
+                        }
                         var capped list = []
                         var nc int = 0
                         var n int = 0
@@ -1705,13 +1752,24 @@ store EditorStore {
                             if nc < 600 {
                                 var lov int = r.lo ?? 0
                                 var rov int = r.ro ?? 0
+                                var orig_lo int = r.orig_lo ?? lov
+                                var orig_ro int = r.orig_ro ?? rov
+                                var imp str = r.imp ?? "important"
                                 var dlo str = ""
                                 var dro str = ""
-                                if lov > 0 {
-                                    dlo = lov.str()
+                                if orig_lo > 0 {
+                                    dlo = orig_lo.str()
+                                } else {
+                                    if lov > 0 {
+                                        dlo = lov.str()
+                                    }
                                 }
-                                if rov > 0 {
-                                    dro = rov.str()
+                                if orig_ro > 0 {
+                                    dro = orig_ro.str()
+                                } else {
+                                    if rov > 0 {
+                                        dro = rov.str()
+                                    }
                                 }
                                 // 形状判别符（视图四平铺分支用——嵌套 if+
                                 // 空串比较在 vm 视图构建有迭代夭折实勘，
@@ -1765,41 +1823,73 @@ store EditorStore {
                                 // 落 flex-1 单元格 row 上）。
                                 var lcell str = "h-6 flex-1 gap-0 pl-1 overflow-hidden"
                                 var rcell str = "h-6 flex-1 gap-0 pl-1 overflow-hidden"
+                                var is_unimp bool = imp == "unimportant"
                                 if sx_pair {
-                                    lcell = "h-6 flex-1 gap-0 pl-1 overflow-hidden bg-red-500/30"
-                                    rcell = "h-6 flex-1 gap-0 pl-1 overflow-hidden bg-emerald-500/30"
                                     ba = "A:" + dlo
                                     bb = "B:" + dro
-                                    nls = "h-6 w-12 px-1 text-right text-xs font-mono text-red-300 shrink-0"
-                                    nrs = "h-6 w-12 px-1 text-right text-xs font-mono text-emerald-300 shrink-0"
-                                    lps = "h-6 text-xs font-mono whitespace-nowrap bg-red-500/30 shrink-0"
-                                    lms = "h-6 text-xs font-mono whitespace-nowrap bg-amber-300/25 text-amber-200 bg-red-500/30 shrink-0"
-                                    lts = "h-6 flex-1 truncate text-xs font-mono bg-red-500/30"
-                                    rps = "h-6 text-xs font-mono whitespace-nowrap bg-emerald-500/30 shrink-0"
-                                    rms = "h-6 text-xs font-mono whitespace-nowrap bg-amber-300/25 text-amber-200 bg-emerald-500/30 shrink-0"
-                                    rts = "h-6 flex-1 truncate text-xs font-mono bg-emerald-500/30"
-                                } else {
-                                    if sx_del {
-                                        ba = "A:" + dlo
+                                    if is_unimp {
+                                        lcell = "h-6 flex-1 gap-0 pl-1 overflow-hidden bg-sky-500/15"
+                                        rcell = "h-6 flex-1 gap-0 pl-1 overflow-hidden bg-sky-500/15"
+                                        nls = "h-6 w-12 px-1 text-right text-xs font-mono text-sky-300 shrink-0"
+                                        nrs = "h-6 w-12 px-1 text-right text-xs font-mono text-sky-300 shrink-0"
+                                        lps = "h-6 text-xs font-mono whitespace-nowrap text-muted-foreground bg-sky-500/15 shrink-0"
+                                        lms = "h-6 text-xs font-mono whitespace-nowrap text-sky-300 bg-sky-500/15 shrink-0"
+                                        lts = "h-6 flex-1 truncate text-xs font-mono text-muted-foreground bg-sky-500/15"
+                                        rps = "h-6 text-xs font-mono whitespace-nowrap text-muted-foreground bg-sky-500/15 shrink-0"
+                                        rms = "h-6 text-xs font-mono whitespace-nowrap text-sky-300 bg-sky-500/15 shrink-0"
+                                        rts = "h-6 flex-1 truncate text-xs font-mono text-muted-foreground bg-sky-500/15"
+                                    } else {
+                                        lcell = "h-6 flex-1 gap-0 pl-1 overflow-hidden bg-red-500/30"
+                                        rcell = "h-6 flex-1 gap-0 pl-1 overflow-hidden bg-emerald-500/30"
                                         nls = "h-6 w-12 px-1 text-right text-xs font-mono text-red-300 shrink-0"
+                                        nrs = "h-6 w-12 px-1 text-right text-xs font-mono text-emerald-300 shrink-0"
                                         lps = "h-6 text-xs font-mono whitespace-nowrap bg-red-500/30 shrink-0"
                                         lms = "h-6 text-xs font-mono whitespace-nowrap bg-amber-300/25 text-amber-200 bg-red-500/30 shrink-0"
                                         lts = "h-6 flex-1 truncate text-xs font-mono bg-red-500/30"
-                                    lcell = "h-6 flex-1 gap-0 pl-1 overflow-hidden bg-red-500/30"
-                                    rcell = "h-6 flex-1 gap-0 pl-1 overflow-hidden bg-muted/40"
+                                        rps = "h-6 text-xs font-mono whitespace-nowrap bg-emerald-500/30 shrink-0"
+                                        rms = "h-6 text-xs font-mono whitespace-nowrap bg-amber-300/25 text-amber-200 bg-emerald-500/30 shrink-0"
+                                        rts = "h-6 flex-1 truncate text-xs font-mono bg-emerald-500/30"
+                                    }
+                                } else {
+                                    if sx_del {
+                                        ba = "A:" + dlo
+                                        if is_unimp {
+                                            nls = "h-6 w-12 px-1 text-right text-xs font-mono text-sky-300 shrink-0"
+                                            lps = "h-6 text-xs font-mono whitespace-nowrap text-muted-foreground bg-sky-500/15 shrink-0"
+                                            lms = "h-6 text-xs font-mono whitespace-nowrap text-sky-300 bg-sky-500/15 shrink-0"
+                                            lts = "h-6 flex-1 truncate text-xs font-mono text-muted-foreground bg-sky-500/15"
+                                            lcell = "h-6 flex-1 gap-0 pl-1 overflow-hidden bg-sky-500/15"
+                                            rcell = "h-6 flex-1 gap-0 pl-1 overflow-hidden bg-muted/40"
+                                        } else {
+                                            nls = "h-6 w-12 px-1 text-right text-xs font-mono text-red-300 shrink-0"
+                                            lps = "h-6 text-xs font-mono whitespace-nowrap bg-red-500/30 shrink-0"
+                                            lms = "h-6 text-xs font-mono whitespace-nowrap bg-amber-300/25 text-amber-200 bg-red-500/30 shrink-0"
+                                            lts = "h-6 flex-1 truncate text-xs font-mono bg-red-500/30"
+                                            lcell = "h-6 flex-1 gap-0 pl-1 overflow-hidden bg-red-500/30"
+                                            rcell = "h-6 flex-1 gap-0 pl-1 overflow-hidden bg-muted/40"
+                                        }
                                     } else {
                                         if sx_add {
                                             bb = "B:" + dro
-                                            nrs = "h-6 w-12 px-1 text-right text-xs font-mono text-emerald-300 shrink-0"
-                                            rps = "h-6 text-xs font-mono whitespace-nowrap bg-emerald-500/30 shrink-0"
-                                            rms = "h-6 text-xs font-mono whitespace-nowrap bg-amber-300/25 text-amber-200 bg-emerald-500/30 shrink-0"
-                                            rts = "h-6 flex-1 truncate text-xs font-mono bg-emerald-500/30"
-                                            rcell = "h-6 flex-1 gap-0 pl-1 overflow-hidden bg-emerald-500/30"
-                                            lcell = "h-6 flex-1 gap-0 pl-1 overflow-hidden bg-muted/40"
+                                            if is_unimp {
+                                                nrs = "h-6 w-12 px-1 text-right text-xs font-mono text-sky-300 shrink-0"
+                                                rps = "h-6 text-xs font-mono whitespace-nowrap text-muted-foreground bg-sky-500/15 shrink-0"
+                                                rms = "h-6 text-xs font-mono whitespace-nowrap text-sky-300 bg-sky-500/15 shrink-0"
+                                                rts = "h-6 flex-1 truncate text-xs font-mono text-muted-foreground bg-sky-500/15"
+                                                rcell = "h-6 flex-1 gap-0 pl-1 overflow-hidden bg-sky-500/15"
+                                                lcell = "h-6 flex-1 gap-0 pl-1 overflow-hidden bg-muted/40"
+                                            } else {
+                                                nrs = "h-6 w-12 px-1 text-right text-xs font-mono text-emerald-300 shrink-0"
+                                                rps = "h-6 text-xs font-mono whitespace-nowrap bg-emerald-500/30 shrink-0"
+                                                rms = "h-6 text-xs font-mono whitespace-nowrap bg-amber-300/25 text-amber-200 bg-emerald-500/30 shrink-0"
+                                                rts = "h-6 flex-1 truncate text-xs font-mono bg-emerald-500/30"
+                                                rcell = "h-6 flex-1 gap-0 pl-1 overflow-hidden bg-emerald-500/30"
+                                                lcell = "h-6 flex-1 gap-0 pl-1 overflow-hidden bg-muted/40"
+                                            }
                                         }
                                     }
                                 }
-                                capped.push({d_lo: dlo, d_ro: dro, lo: lov, ro: rov, sx_ctx: sx_ctx, sx_pair: sx_pair, sx_del: sx_del, sx_add: sx_add, lk: lk0, rk: rk0, lpre: lp0, lmid: lm0, lpost: lo0, rpre: rp0, rmid: rm0, rpost: ro0, btn_a: ba, btn_b: bb, nls: nls, nrs: nrs, lps: lps, lms: lms, lts: lts, rps: rps, rms: rms, rts: rts, lcell: lcell, rcell: rcell})
+                                capped.push({d_lo: dlo, d_ro: dro, lo: lov, ro: rov, orig_lo: orig_lo, orig_ro: orig_ro, imp: imp, sx_ctx: sx_ctx, sx_pair: sx_pair, sx_del: sx_del, sx_add: sx_add, lk: lk0, rk: rk0, lpre: lp0, lmid: lm0, lpost: lo0, rpre: rp0, rmid: rm0, rpost: ro0, btn_a: ba, btn_b: bb, nls: nls, nrs: nrs, lps: lps, lms: lms, lts: lts, rps: rps, rms: rms, rts: rts, lcell: lcell, rcell: rcell})
                                 if sx_pair {
                                     dbg_pair = dbg_pair + 1
                                 }
@@ -1825,16 +1915,33 @@ store EditorStore {
                         .diff_rows_truncated = n > nc
                         .diff_hunks = v.hunks ?? []
                         var nh int = 0
+                        var first_imp int = -1
                         for h in .diff_hunks {
+                            if first_imp < 0 {
+                                var himp bool = h.important ?? true
+                                if himp {
+                                    first_imp = nh
+                                }
+                            }
                             nh = nh + 1
                         }
                         .diff_hunk_count = nh
                         if nh > 0 {
-                            .diff_hunk_idx = 0
+                            if .diff_hide_unimportant {
+                                .diff_hunk_idx = first_imp
+                                if first_imp >= 0 {
+                                    .diff_hunk_pos = (first_imp + 1).str() + "/" + nh.str()
+                                } else {
+                                    .diff_hunk_pos = "0/" + nh.str()
+                                }
+                            } else {
+                                .diff_hunk_idx = 0
+                                .diff_hunk_pos = "1/" + nh.str()
+                            }
                         } else {
                             .diff_hunk_idx = -1
+                            .diff_hunk_pos = "1/0"
                         }
-                        .diff_hunk_pos = "1/" + nh.str()
                         .diff_adds = v.adds ?? 0
                         .diff_dels = v.dels ?? 0
                         .diff_degraded = v.degraded ?? false
@@ -1912,6 +2019,16 @@ store EditorStore {
             .diff_irows = []
             .diff_irows_count = 0
             .diff_irows_truncated = false
+            // PLAN-030: 清理 APE Diff 状态。
+            .diff_ape_enabled = false
+            .diff_active_provider = ""
+            .diff_active_filter = ""
+            .diff_ape_notice = ""
+            .diff_ape_degraded = false
+            .diff_important_adds = 0
+            .diff_important_dels = 0
+            .diff_unimportant_hunks = 0
+            .diff_hide_unimportant = false
             console_log("diff: closed")
             // PLAN-012: 下钻来源归位目录面板；目录态 Esc=整个 dirdiff
             // 出口（dir_from_dirs 门——011 直用路径零扰动）。
@@ -1935,27 +2052,69 @@ store EditorStore {
         // 面，handler 守卫达成）。
         .DiffNext -> {
             if .diff_hunk_count > 0 {
-                if .diff_hunk_idx >= .diff_hunk_count - 1 {
-                    .diff_hunk_idx = 0
-                } else {
-                    .diff_hunk_idx = .diff_hunk_idx + 1
+                var start int = .diff_hunk_idx
+                if start < 0 {
+                    start = .diff_hunk_count - 1
                 }
-                store.DiffScrollToHunk()
-                .diff_hunk_pos = (.diff_hunk_idx + 1).str() + "/" + .diff_hunk_count.str()
-                console_log("diff: hunk " + (.diff_hunk_idx + 1).str() + "/" + .diff_hunk_count.str())
+                var cand int = start
+                var step int = 0
+                var found int = -1
+                while step < .diff_hunk_count && found < 0 {
+                    if cand >= .diff_hunk_count - 1 {
+                        cand = 0
+                    } else {
+                        cand = cand + 1
+                    }
+                    if .diff_hide_unimportant {
+                        var himp bool = .diff_hunks[cand].important ?? true
+                        if himp {
+                            found = cand
+                        }
+                    } else {
+                        found = cand
+                    }
+                    step = step + 1
+                }
+                if found >= 0 {
+                    .diff_hunk_idx = found
+                    store.DiffScrollToHunk()
+                    .diff_hunk_pos = (.diff_hunk_idx + 1).str() + "/" + .diff_hunk_count.str()
+                    console_log("diff: hunk " + (.diff_hunk_idx + 1).str() + "/" + .diff_hunk_count.str())
+                }
             }
             .console = console_lines()
         }
         .DiffPrev -> {
             if .diff_hunk_count > 0 {
-                if .diff_hunk_idx <= 0 {
-                    .diff_hunk_idx = .diff_hunk_count - 1
-                } else {
-                    .diff_hunk_idx = .diff_hunk_idx - 1
+                var start int = .diff_hunk_idx
+                if start < 0 {
+                    start = 0
                 }
-                store.DiffScrollToHunk()
-                .diff_hunk_pos = (.diff_hunk_idx + 1).str() + "/" + .diff_hunk_count.str()
-                console_log("diff: hunk " + (.diff_hunk_idx + 1).str() + "/" + .diff_hunk_count.str())
+                var cand int = start
+                var step int = 0
+                var found int = -1
+                while step < .diff_hunk_count && found < 0 {
+                    if cand <= 0 {
+                        cand = .diff_hunk_count - 1
+                    } else {
+                        cand = cand - 1
+                    }
+                    if .diff_hide_unimportant {
+                        var himp bool = .diff_hunks[cand].important ?? true
+                        if himp {
+                            found = cand
+                        }
+                    } else {
+                        found = cand
+                    }
+                    step = step + 1
+                }
+                if found >= 0 {
+                    .diff_hunk_idx = found
+                    store.DiffScrollToHunk()
+                    .diff_hunk_pos = (.diff_hunk_idx + 1).str() + "/" + .diff_hunk_count.str()
+                    console_log("diff: hunk " + (.diff_hunk_idx + 1).str() + "/" + .diff_hunk_count.str())
+                }
             }
             .console = console_lines()
         }
@@ -2071,6 +2230,72 @@ store EditorStore {
             }
             .console = console_lines()
         }
+        // PLAN-030: APE Diff 目录查询 + 语义/原生切换 + 过滤切换 + 忽略次要开关。
+        .DiffApeCatalogRefresh -> {
+            .diff_catalog_json = code_editor_ape_diff_catalog()
+            var np int = 0
+            var nf int = 0
+            try {
+                let cv = json.to_value(.diff_catalog_json)
+                var provs = cv.providers ?? []
+                for p in provs {
+                    np = np + 1
+                }
+                var filts = cv.filters ?? []
+                for f in filts {
+                    nf = nf + 1
+                }
+            } catch {
+            }
+            .diff_catalog_providers = np
+            .diff_catalog_filters = nf
+        }
+        .DiffToggleProvider -> {
+            if .diff_provider_native {
+                .diff_provider_id = "auto"
+                .diff_provider_native = false
+                console_log("diff: 语义Diff (auto)")
+            } else {
+                .diff_provider_id = "native"
+                .diff_provider_native = true
+                console_log("diff: 原生文本")
+            }
+            if .diff_open {
+                if !.dir_mode {
+                    store.DiffCompute()
+                }
+            }
+            .console = console_lines()
+        }
+        .DiffToggleFilter -> {
+            if .diff_filter_id == "" {
+                .diff_filter_id = "auto"
+                console_log("diff: 启用忽略规则")
+            } else {
+                .diff_filter_id = ""
+                console_log("diff: 停用忽略规则")
+            }
+            if .diff_open {
+                if !.dir_mode {
+                    store.DiffCompute()
+                }
+            }
+            .console = console_lines()
+        }
+        .DiffToggleHideUnimportant -> {
+            .diff_hide_unimportant = !.diff_hide_unimportant
+            if .diff_hide_unimportant {
+                console_log("diff: 忽略次要差异")
+            } else {
+                console_log("diff: 显示次要差异")
+            }
+            if .diff_open {
+                if !.dir_mode {
+                    store.DiffCompute()
+                }
+            }
+            .console = console_lines()
+        }
         // 投影重建：pair 行两行展开（del 先 add 后）+单侧/ctx 行单行；
         // 三段按源侧继承（del 行取 l*、add 行取 r*、ctx 行取 l*——信封
         // ctx 行 lpre=全文本）；行号串缺席侧 ""；cap 600 显示行独立截断
@@ -2100,24 +2325,24 @@ store EditorStore {
                     if p {
                         // 均一渲染字段继承源行（btn/ns/ps 系——见 DiffCompute
                         // 预变换注记）；缺席侧 btn "" + muted 行号列。
-                        out.push({d_lo: dlo, d_ro: "", lo: lov, ro: 0, pre: r.lpre, mid: r.lmid, post: r.lpost, ix_ctx: false, ix_del: true, ix_add: false, cs: r.lcell, btn_a: r.btn_a, btn_b: "", ns: r.nls, ms: "h-6 w-12 px-1 text-right text-xs font-mono text-muted-foreground shrink-0", ps: r.lps, mds: r.lms, pts: r.lts})
+                        out.push({d_lo: dlo, d_ro: "", lo: lov, ro: 0, orig_lo: r.orig_lo ?? lov, orig_ro: 0, imp: r.imp ?? "important", pre: r.lpre, mid: r.lmid, post: r.lpost, ix_ctx: false, ix_del: true, ix_add: false, cs: r.lcell, btn_a: r.btn_a, btn_b: "", ns: r.nls, ms: "h-6 w-12 px-1 text-right text-xs font-mono text-muted-foreground shrink-0", ps: r.lps, mds: r.lms, pts: r.lts})
                         idel = idel + 1
                         nc = nc + 1
                         if nc < 600 {
-                            out.push({d_lo: "", d_ro: dro, lo: 0, ro: rov, pre: r.rpre, mid: r.rmid, post: r.rpost, ix_ctx: false, ix_del: false, ix_add: true, cs: r.rcell, btn_a: "", btn_b: r.btn_b, ns: "h-6 w-12 px-1 text-right text-xs font-mono text-muted-foreground shrink-0", ms: r.nrs, ps: r.rps, mds: r.rms, pts: r.rts})
+                            out.push({d_lo: "", d_ro: dro, lo: 0, ro: rov, orig_lo: 0, orig_ro: r.orig_ro ?? rov, imp: r.imp ?? "important", pre: r.rpre, mid: r.rmid, post: r.rpost, ix_ctx: false, ix_del: false, ix_add: true, cs: r.rcell, btn_a: "", btn_b: r.btn_b, ns: "h-6 w-12 px-1 text-right text-xs font-mono text-muted-foreground shrink-0", ms: r.nrs, ps: r.rps, mds: r.rms, pts: r.rts})
                             iadd = iadd + 1
                             nc = nc + 1
                         }
                     } else {
                         if d {
-                            out.push({d_lo: dlo, d_ro: dro, lo: lov, ro: 0, pre: r.lpre, mid: r.lmid, post: r.lpost, ix_ctx: false, ix_del: true, ix_add: false, cs: r.lcell, btn_a: r.btn_a, btn_b: "", ns: r.nls, ms: "h-6 w-12 px-1 text-right text-xs font-mono text-muted-foreground shrink-0", ps: r.lps, mds: r.lms, pts: r.lts})
+                            out.push({d_lo: dlo, d_ro: dro, lo: lov, ro: 0, orig_lo: r.orig_lo ?? lov, orig_ro: 0, imp: r.imp ?? "important", pre: r.lpre, mid: r.lmid, post: r.lpost, ix_ctx: false, ix_del: true, ix_add: false, cs: r.lcell, btn_a: r.btn_a, btn_b: "", ns: r.nls, ms: "h-6 w-12 px-1 text-right text-xs font-mono text-muted-foreground shrink-0", ps: r.lps, mds: r.lms, pts: r.lts})
                             idel = idel + 1
                         } else {
                             if a {
-                                out.push({d_lo: dlo, d_ro: dro, lo: 0, ro: rov, pre: r.rpre, mid: r.rmid, post: r.rpost, ix_ctx: false, ix_del: false, ix_add: true, cs: r.rcell, btn_a: "", btn_b: r.btn_b, ns: "h-6 w-12 px-1 text-right text-xs font-mono text-muted-foreground shrink-0", ms: r.nrs, ps: r.rps, mds: r.rms, pts: r.rts})
+                                out.push({d_lo: dlo, d_ro: dro, lo: 0, ro: rov, orig_lo: 0, orig_ro: r.orig_ro ?? rov, imp: r.imp ?? "important", pre: r.rpre, mid: r.rmid, post: r.rpost, ix_ctx: false, ix_del: false, ix_add: true, cs: r.rcell, btn_a: "", btn_b: r.btn_b, ns: "h-6 w-12 px-1 text-right text-xs font-mono text-muted-foreground shrink-0", ms: r.nrs, ps: r.rps, mds: r.rms, pts: r.rts})
                                 iadd = iadd + 1
                             } else {
-                                out.push({d_lo: dlo, d_ro: dro, lo: lov, ro: rov, pre: r.lpre, mid: r.lmid, post: r.lpost, ix_ctx: true, ix_del: false, ix_add: false, cs: r.lcell, btn_a: "", btn_b: "", ns: r.nls, ms: r.nrs, ps: r.lps, mds: r.lms, pts: r.lts})
+                                out.push({d_lo: dlo, d_ro: dro, lo: lov, ro: rov, orig_lo: r.orig_lo ?? lov, orig_ro: r.orig_ro ?? rov, imp: r.imp ?? "important", pre: r.lpre, mid: r.lmid, post: r.lpost, ix_ctx: true, ix_del: false, ix_add: false, cs: r.lcell, btn_a: "", btn_b: "", ns: r.nls, ms: r.nrs, ps: r.lps, mds: r.lms, pts: r.lts})
                                 ictx = ictx + 1
                             }
                         }
@@ -2737,17 +2962,61 @@ store EditorStore {
             store.DiffEditJumpAt("b")
             .console = console_lines()
         }
-        // 当前 hunk 首行锚（a1/b1——envelope 0 基=set_cursor 同域直读）。
+        // 当前 hunk 首行锚（a1/b1——若激活语义 Provider 携带 orig_lo/orig_ro，
+        // 优先反查原文件 1 基行号→0 基 set_cursor）。
         .DiffEditJumpAt(side) -> {
             if .diff_open {
                 if .diff_hunk_count > 0 {
                     if .diff_hunk_idx >= 0 {
                         let hk = .diff_hunks[.diff_hunk_idx]
-                        var line0 int = hk.a1 ?? 0
+                        var a1 int = hk.a1 ?? 0
+                        var a2 int = hk.a2 ?? 0
+                        var b1 int = hk.b1 ?? 0
+                        var b2 int = hk.b2 ?? 0
+                        var line0 int = a1
                         var path str = .diff_a
                         if side == "b" {
-                            line0 = hk.b1 ?? 0
+                            line0 = b1
                             path = .diff_b
+                        }
+                        var best_chg int = -1
+                        var best_any int = -1
+                        if .diff_active_provider != "" {
+                            var ri int = 0
+                            while ri < .diff_rows_count {
+                                var r = .diff_rows[ri]
+                                var lov int = r.lo ?? 0
+                                var rov int = r.ro ?? 0
+                                var in_hunk bool = false
+                                if lov > 0 && lov - 1 >= a1 && lov - 1 < a2 {
+                                    in_hunk = true
+                                }
+                                if rov > 0 && rov - 1 >= b1 && rov - 1 < b2 {
+                                    in_hunk = true
+                                }
+                                if in_hunk {
+                                    var orig int = r.orig_lo ?? lov
+                                    if side == "b" {
+                                        orig = r.orig_ro ?? rov
+                                    }
+                                    if orig > 0 {
+                                        if best_any < 0 {
+                                            best_any = orig - 1
+                                        }
+                                        if !(r.sx_ctx ?? false) && best_chg < 0 {
+                                            best_chg = orig - 1
+                                        }
+                                    }
+                                }
+                                ri = ri + 1
+                            }
+                        }
+                        if best_chg >= 0 {
+                            line0 = best_chg
+                        } else {
+                            if best_any >= 0 {
+                                line0 = best_any
+                            }
                         }
                         store.DiffEditOpen(path, line0)
                     }
@@ -2781,6 +3050,10 @@ store EditorStore {
                     if .tabs[found].loaded {
                         .diff_edit_pend = false
                         code_editor_set_cursor(.diff_edit_key, line0, 0)
+                        .tabs[found].cline = line0 + 1
+                        .tabs[found].ccol = 1
+                        .line = line0 + 1
+                        .col = 1
                         console_log("diff: 编辑跳转（" + path + " 行 " + (line0 + 1).str() + "）")
                     } else {
                         .diff_edit_pend = true
@@ -2820,6 +3093,10 @@ store EditorStore {
                 } else {
                     if .tabs[idx].loaded {
                         code_editor_set_cursor(.diff_edit_key, .diff_edit_line, 0)
+                        .tabs[idx].cline = .diff_edit_line + 1
+                        .tabs[idx].ccol = 1
+                        .line = .diff_edit_line + 1
+                        .col = 1
                         .diff_edit_pend = false
                         console_log("diff: 编辑跳转落点（行 " + (.diff_edit_line + 1).str() + "——" + .tabs[idx].path + "）")
                     }

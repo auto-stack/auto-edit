@@ -547,3 +547,18 @@ B 侧跳转（→B kb 激活+b1 光标读回——label 解析行号真值）。
 镜像滞后卫生**：`.console` state 相对 handler 执行异步滞后（状态字段
 即时、console 行延后到齐——开发期实证）——console 断言一律
 `wait_console_line` 轮询式。
+
+## APE Wave VI-A1 扩展消费（PLAN-030 SD-01，2026-12-05）
+
+> 来源：消费 `auto-lang@0e1041e099` / `auto-ui@d13c1cf5`（`PLAN-1239` Wave VI-A1）+
+> `specs/auto-edit/plugins/{diff-filters,diff-json-toml}` + `editor_store.at` /
+> `app.at` 接线 + `ape_diff_e2e.py`（14/14 PASS）+ `smoke_t234_diff.py`（ALL PASS）。
+> 架构锚：[004-ape-diff-extensions.md](../../designs/004-ape-diff-extensions.md) Step 1。
+
+- **双轨隔离消费**：`DiffCompute` 仅在 `AUTO_APE_ROOT != ""` 时走原生 `code_editor_ape_diff`（`9928`）并置 `diff_ape_enabled = true`；未设 `AUTO_APE_ROOT` 时维持既有 `diff_files`（`9915`）直调，非 APE 路径与 `T15/T16` 零回归。
+- **独立 APE 次工具栏**：为避免挤压主工具栏导致 600 行截断场景下 `"内联"` / `"×"` 按钮水平溢出，APE 切换按钮（`"原生文本"` / `"语义Diff"`、`"忽略次要"` / `"显示次要"`）、激活徽标（`[语义:...]`、`[规则:...]`）与降级提示（`diff_ape_notice`）收口于 `if .store.diff_ape_enabled` 独立次工具栏（`h-7`）。
+- **语义 Provider 原行号回跳**：`DiffEditJumpAt(side)` 仅在 `.diff_active_provider != ""` 时扫描 `.diff_rows` 映射 `orig_lo`/`orig_ro` 落盘原行号（优先变更行）；原生文本 Diff（`diff_active_provider == ""`）保持 `hk.a1`/`hk.b1` 原语义不变。`DiffEditOpen` 与 `DiffEditTick` 落光标时同步刷新 `.line`/`.col` 与 `tabs[].cline/ccol`。
+- **次要差异标注与 `F7` 跳过**：`imp == "unimportant"` 的非 ctx 变更行在并排/内联视图采用 `bg-sky-500/15` / `text-sky-300` 弱显；开启 `diff_hide_unimportant` 后后端裁剪纯次要行，`DiffNext`/`DiffPrev` 自动跳过 `h.important == false` 的 hunk。
+- **第一方插件包**：
+  - `autoedit.diff-filters`（`diff.filter/v1`，`resource`）：`ignore_leading_trailing_ws`、`line_comment_prefixes`（`//`, `#`）、`unimportant_regex`（ISO 时间戳），覆盖 `.at`/`.rs`/`.js`/`.ts`/`.py`/`.toml`/`.txt`/`.log`；
+  - `autoedit.diff-json-toml`（`diff.provider/v1`，`source` 编译为 `av.text-entry.str/1` ABC）：支持嵌套 JSON 与分节 TOML 的键序无关规范化及 `orig_line_a/b` 映射，语法错返回 `diagnostics` 触发自动降级原生文本并展示 amber `diff_ape_notice`。

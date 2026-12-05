@@ -1,0 +1,18 @@
+{
+    schema: "ape.plugin/v2"
+    id: "autoedit.diff-json-toml"
+    version: "1.0.0"
+    host: "autoedit"
+    host_api: "1.0.0"
+    permissions: []
+    contributes: [
+        {
+            id: "json-toml"
+            point: "diff.provider/v1"
+            language: "json"
+            suffixes: [".json", ".toml"]
+            payload: "source"
+            file: "diff_provider.at"
+        }
+    ]
+}

@@ -1,0 +1,8 @@
+{
+  "schema": "ape.diff-filter/v1",
+  "rules": [
+    { "id": "ws-trim", "kind": "ignore_leading_trailing_ws" },
+    { "id": "line-comments", "kind": "line_comment_prefixes", "prefixes": ["//", "#"] },
+    { "id": "iso-timestamp", "kind": "unimportant_regex", "pattern": "\\d{4}-\\d{2}-\\d{2}[T ]\\d{2}:\\d{2}:\\d{2}" }
+  ]
+}
