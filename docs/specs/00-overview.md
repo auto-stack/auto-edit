@@ -54,6 +54,7 @@ auto-lang/blueprints（路径相对运行目录，主检出需同居 D:/autostac
 | [modules/perf-measurement.md](modules/perf-measurement.md) | 测量模式阶梯与工具链（perf/bench/预算断言/上游阻塞） |
 | [reviews/index.md](reviews/index.md) | 计划-收据索引（P001..P006） |
 | [003-ape-lightweight-ide-extensions.md](../designs/003-ape-lightweight-ide-extensions.md) | APE 轻量工作台扩展蓝图（`parsergen`/LSP Outline/`auto-lang-dev`/Diff 插件族与 [APE 交付路线](../../../auto-lang/docs/design/strategy/ape-delivery-roadmap.md) Wave VI 指针） |
+| [004-ape-diff-extensions.md](../designs/004-ape-diff-extensions.md) | Beyond Compare 级 Diff 扩展架构与分期路线（两步走：`diff.filter/v1` + `diff.provider/v1` 首切片与 `ui.editor_tab/v1` 页签化 + [上游供料包](../upstream/2026-12-ape-diff-supply.md)） |
 
 ## 计划与规范的关系（流程约定）
 

@@ -43,6 +43,7 @@
   - **格式专用比对器（`diff.provider/v1`）**：JSON / TOML / YAML / Atom 键序无关语义 Diff；CSV / TSV 列对齐与数值容差表格 Diff；Hex / SQLite 表数据 / 图片差异高亮 Diff；
   - **重要性与忽略规则（`diff.filter/v1`）**：按语言或正则将注释、空白、时间戳、版本号标为次要差异并支持一键忽略/过滤；
   - **三路合并与目录同步**：冲突块采纳（Left / Right / Both）与可编程目录同步过滤规则。
+- **深入设计与上游供料**：[004 · Beyond Compare 级 Diff 扩展架构与分期路线](004-ape-diff-extensions.md) · [上游供料包 2026-12-ape-diff-supply](../upstream/2026-12-ape-diff-supply.md)（已选定为选项 B 首个落地球：两步走 + JSON/TOML 语义 Diff & 忽略规则）。
 
 ---
 
