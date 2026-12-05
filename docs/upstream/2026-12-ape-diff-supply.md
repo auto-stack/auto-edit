@@ -133,5 +133,9 @@
   - `auto-text-core`：默认 `9915`/`9921` 输出逐字节不变；过滤规则与 `orig_line_map` 黄金用例全绿；正则 ReDoS 边界单测通过。
   - `auto-ape`：新增扩展点准入/越权/超预算/取消/坏输出负控测试全绿；`UiNode::Table` 深度与字节边界校验通过。
 - **下游消费回执（待上游交付后登记）**：
-  - Wave VI-A1 交付后，在 `auto-edit` `PLAN-030` 中逐项核销供①②③⑤并复测 `100 MB` diff 性能门与 `T15/T16` 矩阵；
-  - Wave VI-A2 交付后，在 `auto-edit` `PLAN-031` 中核销供④⑤与多页签隔离语义。
+  - **Wave VI-A1 已核销（2026-12-05，`auto-lang@0e1041e099` / `auto-ui@d13c1cf5` `PLAN-1239` → `auto-edit` `PLAN-030`）**：
+    - 供①（`auto-text-core` `FilterRuleSet`、`diff_files_envelope_ext` / `diff_lines_envelope_ext`）、供②（`diff.filter/v1`）、供③（`diff.provider/v1` + `av.text-entry.str/1`）与供⑤ Step 1（`9927` `code_editor_ape_diff_catalog`、`9928` `code_editor_ape_diff`）已在 `auto-edit` `PLAN-030` 完成实窗端到端消费；
+    - 实窗 E2E `specs/auto-edit/tests/ape_diff_e2e.py` 14/14 PASS（目录发现、JSON 键序无关规范化+切换+原行号回跳保存自动重比、TOML 分节/注释规范化、`.at` 次要差异隐藏与 `F7` 跳过、非法 JSON `provider_diagnostic` 自动降级、关闭清态）；
+    - 既有回归 `specs/auto-edit/tests/smoke_t234_diff.py` ALL PASS（`9915`/`9921` 与非 APE 路径零退化）；
+    - 注意：宿主构建需启用 `auto-ui-tools --features ape-av` 与 `auto-ape --features av`，方可执行 `diff.provider/v1` 的 `abc`/`source` 沙箱。
+  - Wave VI-A2（供④ `ui.editor_tab/v1` + `UiNode::Table` 及供⑤ Step 2 四端点）待后续立项交付后在 `auto-edit` `PLAN-031` 核销。

@@ -1,0 +1,18 @@
+{
+    schema: "ape.plugin/v2"
+    id: "autoedit.diff-filters"
+    version: "1.0.0"
+    host: "autoedit"
+    host_api: "1.0.0"
+    permissions: []
+    contributes: [
+        {
+            id: "common-code"
+            point: "diff.filter/v1"
+            language: "auto"
+            suffixes: [".at", ".rs", ".js", ".ts", ".py", ".toml", ".txt", ".log"]
+            payload: "resource"
+            file: "diff_filter.json"
+        }
+    ]
+}

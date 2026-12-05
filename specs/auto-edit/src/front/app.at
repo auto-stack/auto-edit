@@ -655,6 +655,35 @@ widget App {
                                 button (text: "×", variant: "text") { onclick: .DiffClose
                                     style: "h-6 w-6 px-0 py-0 ml-auto" }
                             }
+                            if .store.diff_ape_enabled {
+                                row (style: "h-7 items-center bg-muted/20 border-b border-border shrink-0 w-full gap-2 px-2") {
+                                    if .store.diff_provider_native {
+                                        button (text: "语义Diff", variant: "text") { onclick: .DiffToggleProvider
+                                            style: "h-6 px-2 text-[11px] text-sky-300" }
+                                    }
+                                    if !.store.diff_provider_native {
+                                        button (text: "原生文本", variant: "text") { onclick: .DiffToggleProvider
+                                            style: "h-6 px-2 text-[11px] text-muted-foreground" }
+                                    }
+                                    if .store.diff_hide_unimportant {
+                                        button (text: "显示次要", variant: "text") { onclick: .DiffToggleHideUnimportant
+                                            style: "h-6 px-2 text-[11px] text-sky-300" }
+                                    }
+                                    if !.store.diff_hide_unimportant {
+                                        button (text: "忽略次要", variant: "text") { onclick: .DiffToggleHideUnimportant
+                                            style: "h-6 px-2 text-[11px] text-muted-foreground" }
+                                    }
+                                    if .store.diff_active_provider != "" {
+                                        text "[语义:${.store.diff_active_provider}]" { style: "text-[11px] text-sky-400 shrink-0" }
+                                    }
+                                    if .store.diff_active_filter != "" {
+                                        text "[规则:${.store.diff_active_filter}]" { style: "text-[11px] text-sky-400 shrink-0" }
+                                    }
+                                    if .store.diff_ape_notice != "" {
+                                        text .store.diff_ape_notice { style: "text-[11px] text-amber-400 shrink-0" }
+                                    }
+                                }
+                            }
                             // PLAN-017 T-03: badge probe 隐藏编辑器（h-0
                             // 实化键「diff-probe-a」——T-00③ 轨形勘定件；
                             // 随 diff 视图开/关生命周期建/弃，零布局面）。
@@ -972,6 +1001,11 @@ widget App {
         .DiffToggleView -> { store.DiffToggleView() }
         // 2026-10 BC 对齐：全文⇄差异窗切换薄委托。
         .DiffToggleFull -> { store.DiffToggleFull() }
+        // PLAN-030: APE Diff 扩展点薄委托。
+        .DiffApeCatalogRefresh -> { store.DiffApeCatalogRefresh() }
+        .DiffToggleProvider -> { store.DiffToggleProvider() }
+        .DiffToggleFilter -> { store.DiffToggleFilter() }
+        .DiffToggleHideUnimportant -> { store.DiffToggleHideUnimportant() }
         // PLAN-012 T-03/T-04: 目录 diff 链薄委托。
         .DirDiffOpen -> { store.DirDiffOpen() }
         .DirAInput(v) -> { store.DirAInput(v) }
