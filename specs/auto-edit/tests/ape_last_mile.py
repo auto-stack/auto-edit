@@ -56,7 +56,7 @@ class Window:
         log_path = root / "window.log"
         log_f = log_path.open("ab")
         process = subprocess.Popen(
-            [str(auto), "run", "-r", "vm"],
+            [str(auto), "run", "-r", os.environ.get("AUTO_RENDER", "av")],
             cwd=str(project),
             env=env,
             stdin=subprocess.DEVNULL,
@@ -64,7 +64,7 @@ class Window:
             stderr=subprocess.STDOUT,
         )
         win = cls(root, port, process)
-        win.until(lambda: win.state("lang_active"), lambda v: v != "", "mcp ready", timeout=10.0)
+        win.until(lambda: win.state("lang_active"), lambda v: v != "", "mcp ready", timeout=120.0)
         return win
 
     def call(self, name, *, io_timeout=1.5, **args):

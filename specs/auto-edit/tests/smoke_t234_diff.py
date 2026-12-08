@@ -2,7 +2,7 @@
 """PLAN-011 T-02/T-03/T-04 烟测 + PLAN-015 T-04 内联视图断言族：env 旁路
 开 diff → 状态断言 → 导航序列 → 内联切换（推导器对照/零重比/导航/回切）
 → 双 cap（big_reorder 现役 fixture）→ 关闭复原。独立进程+真实 app
-（auto run -r vm merged）。"""
+（auto run -r av merged）。"""
 
 import json
 import os
@@ -51,7 +51,7 @@ def launch(port, env_extra):
     # 计数假红；跨跑自毒循环）。隔离后零会话恢复，tab 集确定。
     env["APPDATA"] = tempfile.mkdtemp(prefix="auto011_smoke_ad_")
     return subprocess.Popen(
-        [AUTO_BIN, "run", "-r", "av"],
+        [AUTO_BIN, "run", "-r", os.environ.get("AUTO_RENDER", "av")],
         cwd=PROJECT, env={**env, "AUTOUI_MCP_PORT": str(port)},
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
@@ -68,7 +68,7 @@ def main():
         mcp = McpClient(url)
         for _ in range(20):
             snap = mcp.snapshot()
-            if "(rendered)" in snap and snap.count("onclick") > 0:
+            if "(rendered)" in snap and ("button #" in snap or snap.count("onclick") > 0):
                 break
             time.sleep(1)
         time.sleep(2.0)
@@ -259,7 +259,7 @@ def cap_instance():
         mcp = McpClient(url)
         for _ in range(20):
             snap = mcp.snapshot()
-            if "(rendered)" in snap and snap.count("onclick") > 0:
+            if "(rendered)" in snap and ("button #" in snap or snap.count("onclick") > 0):
                 break
             time.sleep(1)
         opened = False
@@ -322,7 +322,7 @@ def edit_loop_instance():
         mcp = McpClient(url)
         for _ in range(20):
             snap = mcp.snapshot()
-            if "(rendered)" in snap and snap.count("onclick") > 0:
+            if "(rendered)" in snap and ("button #" in snap or snap.count("onclick") > 0):
                 break
             time.sleep(1)
         time.sleep(1.5)
@@ -383,8 +383,11 @@ def edit_loop_instance():
             time.sleep(0.8)
         ok_menu = click_text("替换…")
         snap = mcp.snapshot()
-        qi = find_element_by_event(snap, "FindInput", attr="oninput")
-        ri = find_element_by_event(snap, "FindReplaceInput", attr="oninput")
+        def _find_input_by_placeholder(s, ph):
+            m = re.search(rf'input #(\w+) \{{[^}}]*placeholder: "{re.escape(ph)}"', s)
+            return m.group(1) if m else None
+        qi = find_element_by_event(snap, "FindInput", attr="oninput") or _find_input_by_placeholder(snap, "查找")
+        ri = find_element_by_event(snap, "FindReplaceInput", attr="oninput") or _find_input_by_placeholder(snap, "替换为")
         typed = False
         if qi and ri:
             mcp.call("autoui_type", text="L", element_id=qi, clear_first=True)
@@ -397,7 +400,8 @@ def edit_loop_instance():
         # 保存（工具栏 ActSave——B active）→钩子重开视图重比
         saved = False
         for _ in range(4):
-            sb = find_button_by_onclick(mcp.snapshot(), "ActSave")
+            snap_s = mcp.snapshot()
+            sb = find_button_by_onclick(snap_s, "ActSave") or find_button_by_text(snap_s, "保存")
             if sb:
                 mcp.click(sb)
                 time.sleep(1.5)

@@ -59,9 +59,9 @@ Plan 449 完成组件化重构（单文件 486 行 → 五文件工程）。
   动机）；路径拼接走本地字符串（`ws_dir + "/" + id`，`fs.join` 亦在
   拦截面）。**pac 不写 `api:` 字段**——服务引擎留运行期 `--server`
   切换，默认 AutoVM + merged 直调（`api:"rust"` 会杀 merged）。
-- **vue 轨（PLAN-003 双轨化）** —— pac `render: ["vm","vue"]` 单声明 +
-  双命令分工（jade-edit PLAN-081 R-1 裁定 A' 同款）：vm 轨
-  `auto run -r vm`，vue 轨 `python scripts/regen_vue.py --build`（strict
+- **av / vue 双轨（PLAN-003 + PLAN-033）** —— pac `render: ["vm","vue"]` 声明（`auto-man` 禁止在 `pac.at` 中直接声明 `"av"`，`-r vm` 在 Windows 已退役）+
+  双命令分工（jade-edit PLAN-081 R-1 裁定 A' 同款）：av 轨
+  `auto run -r av`，vue 轨 `python scripts/regen_vue.py --build`（strict
   裸生成——七类补件链 2026-09-21 退役，上游 auto-lang PLAN-671 全周期
   delivered 后生成器自完备，含 menubar 族 schema 吸收故 `--lenient`
   一并摘除；⚠ 禁止裸 `auto build`：Multi 下选 vm 项走 C/ninja 转译
@@ -93,11 +93,11 @@ Plan 449 完成组件化重构（单文件 486 行 → 五文件工程）。
 ```
 cd specs/auto-edit          # 本仓布局（自仓根起）
 
-# —— vm 轨（默认 AutoVM + merged 进程内直调）——
-auto run -r vm              # iced 原生窗口（工具链经 PATH 解析）
+# —— av 轨（ACE/AV 默认 merged 进程内直调；旧 -r vm 在 Windows 已退役）——
+auto run -r av              # ACE/AV 原生窗口（工具链经 PATH 或 AUTO_UI_TOOL_BIN 解析）
 
-# —— vm 轨 split 形态 ——
-auto run -r vm --no-merge   # VM+VM split：AutoVM HTTP 后端 + 前端窗（HTTP 往返）
+# —— av 轨 split 形态 ——
+auto run -r av --no-merge   # AV+VM split：HTTP 后端 + 前端窗（HTTP 往返）
 auto run --server vm        # 后端独立 serve（只起 AutoVM HTTP，不开窗——vue dev/联调用）
 # split 功能环已全绿（2026-09-21 复验：树/打开/编辑/保存/退出存盘经
 #   back HTTP 全通）——上游 auto-lang PLAN-669 修复 #[api] 实参按名绑定
