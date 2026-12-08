@@ -58,6 +58,7 @@ class Window:
             "AUTO_APE_ROOT": str(store),
             "AUTO_APE_HOST": "autoedit",
             "AUTO_UI_TOOL_BIN": str(ui),
+            "AUTO_UI_ENGINE": os.environ.get("AUTO_UI_ENGINE", "ace"),
             "AUTOUI_MCP_PORT": str(port),
             "AUTOUI_TEST_FIXTURES": "1",
         }
@@ -67,7 +68,7 @@ class Window:
         log_path = root / "window.log"
         log_f = log_path.open("ab")
         process = subprocess.Popen(
-            [str(auto), "run", "-r", "vm"],
+            [str(auto), "run", "-r", "av"],
             cwd=str(project),
             env=env,
             stdin=subprocess.DEVNULL,
@@ -75,7 +76,11 @@ class Window:
             stderr=subprocess.STDOUT,
         )
         win = cls(root, port, process)
-        win.until(lambda: win.state("lang_active"), lambda v: v != "", "mcp ready", timeout=15.0)
+        try:
+            win.until(lambda: win.state("lang_active"), lambda v: v != "", "mcp ready", timeout=120.0)
+        except Exception:
+            win.stop()
+            raise
         return win
 
     def call(self, name, *, io_timeout=3.0, **args):

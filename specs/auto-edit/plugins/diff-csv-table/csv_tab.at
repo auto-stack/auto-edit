@@ -1,0 +1,245 @@
+// autoedit.diff-csv-table - CSV/TSV semantic table diff (ui.editor_tab/v1).
+fn i2s(n int) Str {
+    if n == 0 { return "" + "0" }
+    var d str = "0123456789"
+    var v int = n
+    var o Str = "" + ""
+    while v > 0 {
+        var r int = v % 10
+        o = d.slice(r, r + 1) + o
+        v = v / 10
+    }
+    return o
+}
+
+fn jesc(s str) Str {
+    var o Str = "" + ""
+    var i int = 0
+    var n int = s.len()
+    while i < n {
+        var c char = s.char_at(i)
+        if c == '"' { o = o + "\\\"" }
+        else if c == '\\' { o = o + "\\\\" }
+        else if c == '\n' { o = o + "\\n" }
+        else if c == '\r' { o = o + "\\r" }
+        else if c == '\t' { o = o + "\\t" }
+        else { o = o + s.slice(i, i + 1) }
+        i = i + 1
+    }
+    return o
+}
+
+fn jstr(inp str, key str) Str {
+    var pat Str = "\"" + key + "\":\""
+    var n int = inp.len()
+    var pn int = pat.len()
+    var i int = 0
+    var fd int = -1
+    while i + pn <= n {
+        if inp.slice(i, i + pn) == pat {
+            fd = i + pn
+            break
+        }
+        i = i + 1
+    }
+    if fd < 0 { return "" + "" }
+    var o Str = "" + ""
+    var j int = fd
+    while j < n {
+        var c char = inp.char_at(j)
+        if c == '"' { break }
+        if c == '\\' && j + 1 < n {
+            var nx char = inp.char_at(j + 1)
+            if nx == 'n' { o = o + "\n" }
+            else if nx == 'r' { o = o + "\r" }
+            else if nx == 't' { o = o + "\t" }
+            else if nx == '"' { o = o + "\"" }
+            else if nx == '\\' { o = o + "\\" }
+            else { o = o + inp.slice(j + 1, j + 2) }
+            j = j + 2
+        } else {
+            o = o + inp.slice(j, j + 1)
+            j = j + 1
+        }
+    }
+    return o
+}
+
+fn lcnt(t str) int {
+    var n int = t.len()
+    var st int = 0
+    var i int = 0
+    var c int = 0
+    while i < n {
+        if t.char_at(i) == '\n' {
+            var e int = i
+            if e > st && t.char_at(e - 1) == '\r' { e = e - 1 }
+            if e > st { c = c + 1 }
+            st = i + 1
+        }
+        i = i + 1
+    }
+    if st < n {
+        var e int = n
+        if e > st && t.char_at(e - 1) == '\r' { e = e - 1 }
+        if e > st { c = c + 1 }
+    }
+    return c
+}
+
+fn lnth(t str, k int) Str {
+    var n int = t.len()
+    var st int = 0
+    var i int = 0
+    var c int = 0
+    while i < n {
+        if t.char_at(i) == '\n' {
+            var e int = i
+            if e > st && t.char_at(e - 1) == '\r' { e = e - 1 }
+            if e > st {
+                if c == k { return "" + t.slice(st, e) }
+                c = c + 1
+            }
+            st = i + 1
+        }
+        i = i + 1
+    }
+    if st < n {
+        var e int = n
+        if e > st && t.char_at(e - 1) == '\r' { e = e - 1 }
+        if e > st && c == k { return "" + t.slice(st, e) }
+    }
+    return "" + ""
+}
+
+fn ccnt(ln str, dl char) int {
+    if ln.len() == 0 { return 0 }
+    var n int = ln.len()
+    var i int = 0
+    var c int = 1
+    while i < n {
+        if ln.char_at(i) == dl { c = c + 1 }
+        i = i + 1
+    }
+    return c
+}
+
+fn cnth(ln str, dl char, k int) Str {
+    if ln.len() == 0 { return "" + "" }
+    var n int = ln.len()
+    var st int = 0
+    var i int = 0
+    var c int = 0
+    while i < n {
+        if ln.char_at(i) == dl {
+            if c == k { return "" + ln.slice(st, i) }
+            c = c + 1
+            st = i + 1
+        }
+        i = i + 1
+    }
+    if c == k { return "" + ln.slice(st, n) }
+    return "" + ""
+}
+
+fn main(input str) Str {
+    var op Str = jstr(input, "op")
+    var act Str = jstr(input, "action")
+    var title Str = jstr(input, "title")
+    if title.len() == 0 { title = "" + "CSV Diff" }
+    var ta Str = jstr(input, "text_a")
+    var tb Str = jstr(input, "text_b")
+    var ds Str = jstr(input, "delim")
+    var od Str = jstr(input, "only_diff")
+    if od.len() == 0 { od = "" + "0" }
+    if op == "event" && act == "toggle_only_diff" {
+        if od == "1" { od = "" + "0" } else { od = "" + "1" }
+    }
+    var dl char = ','
+    if ds == "\t" || ds == "tab" { dl = '\t' }
+
+    var na int = lcnt(ta)
+    var nb int = lcnt(tb)
+    var hl Str = "" + ""
+    if na > 0 { hl = lnth(ta, 0) } else if nb > 0 { hl = lnth(tb, 0) }
+    var nc int = ccnt(hl, dl)
+    if nc > 15 { nc = 15 }
+
+    var cj Str = "" + "[{\"id\":\"row\",\"title\":\"#\"}"
+    var c int = 0
+    while c < nc {
+        cj = cj + ",{\"id\":\"c" + i2s(c) + "\",\"title\":\"" + jesc(cnth(hl, dl, c)) + "\"}"
+        c = c + 1
+    }
+    cj = cj + "]"
+
+    var mr int = na
+    if nb > mr { mr = nb }
+    if mr > 150 { mr = 150 }
+
+    var rj Str = "" + "["
+    var em int = 0
+    var r int = 1
+    while r < mr {
+        var ha bool = r < na
+        var hb bool = r < nb
+        var la Str = "" + ""
+        var lb Str = "" + ""
+        if ha { la = lnth(ta, r) }
+        if hb { lb = lnth(tb, r) }
+        var nca int = ccnt(la, dl)
+        var ncb int = ccnt(lb, dl)
+
+        var chg bool = false
+        var rt Str = "" + "same"
+        if !ha { chg = true; rt = "" + "added" }
+        else if !hb { chg = true; rt = "" + "deleted" }
+        else {
+            var ci int = 0
+            while ci < nc {
+                var va Str = "" + ""
+                var vb Str = "" + ""
+                if ci < nca { va = cnth(la, dl, ci) }
+                if ci < ncb { vb = cnth(lb, dl, ci) }
+                if va != vb { chg = true; rt = "" + "modified" }
+                ci = ci + 1
+            }
+        }
+
+        if od != "1" || chg {
+            if em > 0 { rj = rj + "," }
+            var cs Str = "" + "[{\"text\":\"" + i2s(r + 1) + "\",\"tone\":\"" + rt + "\"}"
+            var ci int = 0
+            while ci < nc {
+                var va Str = "" + ""
+                var vb Str = "" + ""
+                if ci < nca { va = cnth(la, dl, ci) }
+                if ci < ncb { vb = cnth(lb, dl, ci) }
+                var ct Str = "" + va
+                var tn Str = "" + rt
+                if !ha { ct = "" + vb; tn = "" + "added" }
+                else if !hb { ct = "" + va; tn = "" + "deleted" }
+                else if va != vb { ct = "" + va + " -> " + vb; tn = "" + "modified" }
+                else { tn = "" + "same" }
+                cs = cs + ",{\"text\":\"" + jesc(ct) + "\",\"tone\":\"" + tn + "\"}"
+                ci = ci + 1
+            }
+            cs = cs + "]"
+            var sa Str = "" + "0"
+            var sb Str = "" + "0"
+            if ha { sa = i2s(r + 1) }
+            if hb { sb = i2s(r + 1) }
+            rj = rj + "{\"row_id\":\"r" + i2s(r) + "\",\"cells\":" + cs + ",\"source_line\":" + sa + ",\"source_line_b\":" + sb + "}"
+            em = em + 1
+        }
+        r = r + 1
+    }
+    rj = rj + "]"
+
+    var dls Str = "" + ","
+    if dl == '\t' { dls = "" + "tab" }
+    var out Str = "{\"title\":\"" + jesc(title) + "\","
+    out = out + "\"view\":{\"kind\":\"table\",\"id\":\"csv-diff-table\",\"columns\":" + cj + ",\"rows\":" + rj + ",\"total_rows\":" + i2s(em) + ",\"offset\":0,\"row_action\":\"jump\"},"
+    out = out + "\"state\":{\"title\":\"" + jesc(title) + "\",\"delim\":\"" + dls + "\",\"only_diff\":\"" + od + "\",\"text_a\":\"" + jesc(ta) + "\",\"text_b\":\"" + jesc(tb) + "\"}}"
+    return out
+}

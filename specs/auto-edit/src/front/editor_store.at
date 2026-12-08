@@ -44,6 +44,9 @@ fn regex_escape(s str) str {
 fn json_escape(s str) str {
     var out str = s.replace("\\", "\\\\")
     out = out.replace("\"", "\\\"")
+    out = out.replace("\r", "\\r")
+    out = out.replace("\n", "\\n")
+    out = out.replace("\t", "\\t")
     return out
 }
 
@@ -73,8 +76,8 @@ store EditorStore {
         // 前向兼容位,docs/upstream §13)。种子 tab loaded=true(演示 tab
         // 即装即用,src 绑定承载正文)。
         var tabs list = [
-            {key: "tab-main", title: "main.at", path: "", dirty: false, bom: false, eol: "lf", readonly: false, loaded: true, cline: 1, ccol: 1, big: false, ro_reason: "", src: "// 预填文本显示测试 — 如果你看到这行字,说明正文渲染正常\nfn add(a int, b int) int {\n    return a + b\n}\n\n// 中文注释:你好世界\nprint(add(1, 2))\n"},
-            {key: "tab-util", title: "util.at", path: "", dirty: false, bom: false, eol: "lf", readonly: false, loaded: true, cline: 1, ccol: 1, big: false, ro_reason: "", src: "// 工具模块 — 每个 tab 的编辑状态独立保存\nfn greet(name str) str {\n    return \"hello \" + name\n}\n\nfn farewell(name str) str {\n    return \"bye \" + name\n}\n"},
+            {key: "tab-main", title: "main.at", path: "", kind: "file", plugin_tab_id: "", path_a: "", path_b: "", only_diff: false, dirty: false, bom: false, eol: "lf", readonly: false, loaded: true, cline: 1, ccol: 1, big: false, ro_reason: "", src: "// 预填文本显示测试 — 如果你看到这行字,说明正文渲染正常\nfn add(a int, b int) int {\n    return a + b\n}\n\n// 中文注释:你好世界\nprint(add(1, 2))\n"},
+            {key: "tab-util", title: "util.at", path: "", kind: "file", plugin_tab_id: "", path_a: "", path_b: "", only_diff: false, dirty: false, bom: false, eol: "lf", readonly: false, loaded: true, cline: 1, ccol: 1, big: false, ro_reason: "", src: "// 工具模块 — 每个 tab 的编辑状态独立保存\nfn greet(name str) str {\n    return \"hello \" + name\n}\n\nfn farewell(name str) str {\n    return \"bye \" + name\n}\n"},
         ]
         var active_key str = "tab-main"
         // 派生标量(索引镜像/空态判断/状态栏与矩阵断言面;结构变化时由
@@ -374,6 +377,22 @@ store EditorStore {
         var diff_hide_unimportant bool = false
         var diff_provider_native bool = false
         var diff_ape_enabled bool = false
+        // PLAN-031: Typed-Tab & `ui.editor_tab/v1` 主区插件页签状态。
+        var active_tab_kind str = "file"
+        var active_plugin_tab_id str = ""
+        var plugin_diff_a str = ""
+        var plugin_diff_b str = ""
+        var plugin_tab_title str = ""
+        var plugin_tab_cols list = []
+        var plugin_tab_rows list = []
+        var plugin_tab_row_count int = 0
+        var plugin_tab_total_rows int = 0
+        var plugin_tab_only_diff bool = false
+        var plugin_tab_status str = ""
+        var plugin_tab_err str = ""
+        var plugin_tab_path_a str = ""
+        var plugin_tab_path_b str = ""
+        var plugin_tab_count int = 0
         var diff_active_provider str = ""
         var diff_active_filter str = ""
         var diff_ape_notice str = ""
@@ -446,6 +465,9 @@ store EditorStore {
         // PLAN-030: APE Diff 目录查询、语义/原生切换、过滤切换与忽略次要开关。
         DiffApeCatalogRefresh, DiffToggleProvider, DiffToggleFilter,
         DiffToggleHideUnimportant,
+        // PLAN-031: Typed-Tab & `ui.editor_tab/v1` 消息。
+        PluginTabOpenCsvDiff, PluginTabApplyJson(str), PluginTabToggleOnlyDiff,
+        PluginTabRefresh, PluginTabRowClick(int),
         // PLAN-011 T-02: env 旁路 Tick 消费臂（AUTO_DIFF_A 在档时首拍
         // 自开——矩阵驱动面确定性保障；menubar 展开项不进 vtree 实勘
         // 2044 复认+键盘路径 AltGr 疑虑，双双不可作矩阵依赖）。
@@ -570,7 +592,7 @@ store EditorStore {
                                 if p != "" {
                                     if exists(p).await {
                                         var knum int = seq + 1
-                                        .tabs.push({key: "tab-" + knum.str(), title: t.title ?? file_basename(p), path: p, dirty: false, bom: false, eol: "lf", readonly: false, loaded: false, cline: t.cline ?? 1, ccol: t.ccol ?? 1, big: false, ro_reason: "", src: ""})
+                                        .tabs.push({key: "tab-" + knum.str(), title: t.title ?? file_basename(p), path: p, kind: "file", plugin_tab_id: "", path_a: "", path_b: "", only_diff: false, dirty: false, bom: false, eol: "lf", readonly: false, loaded: false, cline: t.cline ?? 1, ccol: t.ccol ?? 1, big: false, ro_reason: "", src: ""})
                                         if act == seq {
                                             want = seq
                                         }
@@ -822,21 +844,28 @@ store EditorStore {
             .active_key = .tabs[i].key
             .title_active = .tabs[i].title
             .path_active = .tabs[i].path
-            // PLAN-010 T-02: 懒装载触发——激活未装载的文件 tab → 置
-            // load_key（path_active 已由上行写，RunPendingLoad 读
-            // .path_active 的假设天然满足；编辑器实化前探针 edit 失败
-            // 静默递延=协议①原样）。已装载 tab 零动作（Q-1 语义按
-            // T-00③ 定案——registry 存留则切回免重装）。
-            if .tabs[i].loaded == false {
-                if .tabs[i].path != "" {
-                    .load_key = .tabs[i].key
+            let k str = .tabs[i].kind
+            .active_tab_kind = k
+            if k == "plugin_tab" {
+                .active_plugin_tab_id = .tabs[i].plugin_tab_id
+                .plugin_tab_path_a = .tabs[i].path_a
+                .plugin_tab_path_b = .tabs[i].path_b
+                .plugin_tab_only_diff = .tabs[i].only_diff
+                store.PluginTabRefresh()
+                store.SessionSave()
+                .console = console_lines()
+            } else {
+                .active_plugin_tab_id = ""
+                if .tabs[i].loaded == false {
+                    if .tabs[i].path != "" {
+                        .load_key = .tabs[i].key
+                    }
                 }
+                store.SyncCursor(.tabs[i].key)
+                store.SyncByteMeta()
+                store.SessionSave()
+                .console = console_lines()
             }
-            store.SyncCursor(.tabs[i].key)
-            store.SyncByteMeta()
-            // PLAN-010 T-01: 会话挂点（激活位变更=结构变更）。
-            store.SessionSave()
-            .console = console_lines()
         }
         // Plan 428: 切换激活编辑器第 2 行 fn 块的折叠态并读回隐藏行数。
         .ActFold -> {
@@ -888,8 +917,25 @@ store EditorStore {
         // ---- 内部 helper：关闭 tab 的 remove + 索引修补 + 激活态重算 ----
         // （原 CloseTab/ConfirmClose 两份重复合一；脏 tab 判定在 CloseTab）
         .RemoveAt(i) -> {
+            let rk str = .tabs[i].kind
+            if rk == "plugin_tab" {
+                let ptid str = .tabs[i].plugin_tab_id
+                if ptid != "" {
+                    let closed str = code_editor_ape_tab_close(ptid)
+                }
+            }
             .tabs.remove(i)
             .tab_count = .tab_count - 1
+            var ptc int = 0
+            var pi int = 0
+            while pi < .tab_count {
+                let pk str = .tabs[pi].kind
+                if pk == "plugin_tab" {
+                    ptc = ptc + 1
+                }
+                pi = pi + 1
+            }
+            .plugin_tab_count = ptc
             if .tab_count > 0 {
                 if i == .tab {
                     if i >= .tab_count {
@@ -902,20 +948,31 @@ store EditorStore {
                 .active_key = .tabs[.tab].key
                 .title_active = .tabs[.tab].title
                 .path_active = .tabs[.tab].path
-                store.SyncCursor(.active_key)
-                store.SyncByteMeta()
+                let ak str = .tabs[.tab].kind
+                .active_tab_kind = ak
+                if ak == "plugin_tab" {
+                    .active_plugin_tab_id = .tabs[.tab].plugin_tab_id
+                    .plugin_tab_path_a = .tabs[.tab].path_a
+                    .plugin_tab_path_b = .tabs[.tab].path_b
+                    .plugin_tab_only_diff = .tabs[.tab].only_diff
+                    store.PluginTabRefresh()
+                } else {
+                    .active_plugin_tab_id = ""
+                    store.SyncCursor(.active_key)
+                    store.SyncByteMeta()
+                }
             } else {
                 .tab = -1
                 .active_key = ""
                 .title_active = ""
                 .path_active = ""
+                .active_tab_kind = "file"
+                .active_plugin_tab_id = ""
                 .line = 1
                 .col = 1
                 .sel = 0
                 store.SyncByteMeta()
             }
-            // PLAN-010 T-01: 会话挂点（关闭=结构变更；末 tab 关闭后
-            // tabs 空=空会话，文件照写——恢复门按空集重建零 tab）。
             store.SessionSave()
         }
         .CloseTab(i) -> {
@@ -1068,12 +1125,14 @@ store EditorStore {
             // 放行位=recents 维护后（公共核四路同源单点）；恢复链不走此
             // 处（重建非新开）。注册表关联零依赖（014 T-01 勘定）。
             shell_add_recent(p)
-            .tabs.push({key: "tab-" + .open_count.str(), title: file_basename(p), path: p, dirty: false, bom: false, eol: "lf", readonly: false, loaded: false, cline: 1, ccol: 1, big: false, ro_reason: "", src: ""})
+            .tabs.push({key: "tab-" + .open_count.str(), title: file_basename(p), path: p, kind: "file", plugin_tab_id: "", path_a: "", path_b: "", only_diff: false, dirty: false, bom: false, eol: "lf", readonly: false, loaded: false, cline: 1, ccol: 1, big: false, ro_reason: "", src: ""})
             .tab = .tab_count
             .tab_count = .tab_count + 1
             .active_key = .tabs[.tab].key
             .title_active = .tabs[.tab].title
             .path_active = p
+            .active_tab_kind = "file"
+            .active_plugin_tab_id = ""
             .line = 1
             .col = 1
             .sel = 0
@@ -1723,14 +1782,22 @@ store EditorStore {
                     let v = json.to_value(raw_env)
                     .diff_err = v.err ?? ""
                     if .diff_err == "" {
-                        .diff_active_provider = v.active_provider ?? ""
-                        .diff_active_filter = v.active_filter ?? ""
-                        .diff_important_adds = v.important_adds ?? (v.adds ?? 0)
-                        .diff_important_dels = v.important_dels ?? (v.dels ?? 0)
-                        .diff_unimportant_hunks = v.unimportant_hunks ?? 0
+                        if .diff_ape_enabled {
+                            .diff_active_provider = v.active_provider ?? ""
+                            .diff_active_filter = v.active_filter ?? ""
+                            .diff_important_adds = v.important_adds ?? (v.adds ?? 0)
+                            .diff_important_dels = v.important_dels ?? (v.dels ?? 0)
+                            .diff_unimportant_hunks = v.unimportant_hunks ?? 0
+                        } else {
+                            .diff_active_provider = ""
+                            .diff_active_filter = ""
+                            .diff_important_adds = v.adds ?? 0
+                            .diff_important_dels = v.dels ?? 0
+                            .diff_unimportant_hunks = 0
+                        }
                         .diff_ape_degraded = false
                         .diff_ape_notice = ""
-                        try {
+                        if .diff_ape_enabled && raw_env.contains("\"ape_notice\":{") {
                             var deg bool = v.ape_notice.degraded ?? false
                             if deg {
                                 .diff_ape_degraded = true
@@ -1738,7 +1805,6 @@ store EditorStore {
                                 var nmsg str = v.ape_notice.message ?? ""
                                 .diff_ape_notice = ncode + ": " + nmsg
                             }
-                        } catch {
                         }
                         var capped list = []
                         var nc int = 0
@@ -1752,9 +1818,14 @@ store EditorStore {
                             if nc < 600 {
                                 var lov int = r.lo ?? 0
                                 var rov int = r.ro ?? 0
-                                var orig_lo int = r.orig_lo ?? lov
-                                var orig_ro int = r.orig_ro ?? rov
-                                var imp str = r.imp ?? "important"
+                                var orig_lo int = lov
+                                var orig_ro int = rov
+                                var imp str = "important"
+                                if .diff_ape_enabled {
+                                    orig_lo = r.orig_lo ?? lov
+                                    orig_ro = r.orig_ro ?? rov
+                                    imp = r.imp ?? "important"
+                                }
                                 var dlo str = ""
                                 var dro str = ""
                                 if orig_lo > 0 {
@@ -1918,7 +1989,10 @@ store EditorStore {
                         var first_imp int = -1
                         for h in .diff_hunks {
                             if first_imp < 0 {
-                                var himp bool = h.important ?? true
+                                var himp bool = true
+                                if .diff_ape_enabled {
+                                    himp = h.important ?? true
+                                }
                                 if himp {
                                     first_imp = nh
                                 }
@@ -1958,15 +2032,13 @@ store EditorStore {
                         // 缺席/IO 亦跳过）+badge 重算（probe 隐藏键轨形
                         // ——T-00③ 勘定成立随件落）。
                         .diff_badge_gate = true
-                        try {
-                            let vs = json.to_value(file_size(.diff_a).await)
+                        let raw_fsz str = file_size(.diff_a).await
+                        if raw_fsz.contains("\"size\":") {
+                            let vs = json.to_value(raw_fsz)
                             var fsz int = vs.size ?? -1
-                            if fsz >= 0 {
-                                if fsz < 52428800 {
-                                    .diff_badge_gate = false
-                                }
+                            if fsz >= 0 && fsz < 52428800 {
+                                .diff_badge_gate = false
                             }
-                        } catch {
                         }
                         store.DiffBadgeRefresh()
                         var msg0 str = "diff: +" + .diff_adds.str() + "/-" + .diff_dels.str() + " hunks=" + nh.str()
@@ -2065,7 +2137,7 @@ store EditorStore {
                     } else {
                         cand = cand + 1
                     }
-                    if .diff_hide_unimportant {
+                    if .diff_hide_unimportant && .diff_ape_enabled {
                         var himp bool = .diff_hunks[cand].important ?? true
                         if himp {
                             found = cand
@@ -2099,7 +2171,7 @@ store EditorStore {
                     } else {
                         cand = cand - 1
                     }
-                    if .diff_hide_unimportant {
+                    if .diff_hide_unimportant && .diff_ape_enabled {
                         var himp bool = .diff_hunks[cand].important ?? true
                         if himp {
                             found = cand
@@ -2295,6 +2367,175 @@ store EditorStore {
                 }
             }
             .console = console_lines()
+        }
+        // PLAN-031: Typed-Tab `ui.editor_tab/v1` + CSV/TSV 表格 Diff。
+        .PluginTabApplyJson(raw) -> {
+            var out_cols list = []
+            var out_rows list = []
+            var tot int = 0
+            try {
+                let norm str = raw.replace("\"view\":", "\"vobj\":")
+                let d = json.to_value(norm)
+                .plugin_tab_err = d.err ?? ""
+                .plugin_tab_status = d.status ?? ""
+                .plugin_tab_title = d.title ?? .plugin_tab_title
+                let v = d.vobj
+                let cols = v.columns ?? []
+                var k int = 0
+                while k < cols.len() {
+                    let c = cols[k]
+                    out_cols.push({title: c.title ?? ""})
+                    k = k + 1
+                }
+                let rws = v.rows ?? []
+                var ri int = 0
+                while ri < rws.len() {
+                    let r = rws[ri]
+                    var summary str = ""
+                    var tone str = "same"
+                    let cells = r.cells ?? []
+                    var ci int = 0
+                    while ci < cells.len() {
+                        let cell = cells[ci]
+                        if ci > 0 {
+                            summary = summary + " | "
+                        }
+                        let ctext str = cell.text ?? ""
+                        summary = summary + ctext
+                        var ct str = cell.tone ?? "same"
+                        if ct != "same" {
+                            tone = ct
+                        }
+                        ci = ci + 1
+                    }
+                    out_rows.push({row_id: r.row_id ?? "", summary: summary, tone: tone, source_line: r.source_line ?? 0, source_line_b: r.source_line_b ?? 0})
+                    ri = ri + 1
+                }
+                tot = v.total_rows ?? 0
+            } catch {
+                .plugin_tab_err = "plugin tab parse error"
+            }
+            let row_cnt int = out_rows.len()
+            .plugin_tab_cols = out_cols
+            .plugin_tab_rows = out_rows
+            .plugin_tab_row_count = row_cnt
+            if tot > 0 {
+                .plugin_tab_total_rows = tot
+            } else {
+                .plugin_tab_total_rows = row_cnt
+            }
+        }
+        .PluginTabOpenCsvDiff -> {
+            if .plugin_diff_a == "" || .plugin_diff_b == "" {
+                .plugin_tab_err = "missing csv paths"
+            } else {
+                let ta str = read_text(.plugin_diff_a).await
+                let tb str = read_text(.plugin_diff_b).await
+                var delim str = ","
+                if .plugin_diff_a.ends_with(".tsv") || .plugin_diff_b.ends_with(".tsv") {
+                    delim = "tab"
+                }
+                let title str = file_basename(.plugin_diff_a) + " - " + file_basename(.plugin_diff_b)
+                let payload str = "{\"title\":\"" + json_escape(title) + "\",\"delim\":\"" + delim + "\",\"text_a\":\"" + json_escape(ta) + "\",\"text_b\":\"" + json_escape(tb) + "\"}"
+                let raw str = code_editor_ape_tab_open("autoedit.diff-csv-table", "csv-table", payload)
+                var open_ok bool = false
+                var open_err str = ""
+                var tid str = ""
+                var ttitle str = title
+                try {
+                    let d = json.to_value(raw)
+                    open_ok = d.ok ?? false
+                    open_err = d.err ?? ""
+                    tid = d.tab_id ?? ""
+                    ttitle = d.title ?? title
+                } catch {
+                    open_err = "open parse error"
+                }
+                if open_ok == false {
+                    if open_err != "" {
+                        .plugin_tab_err = open_err
+                    } else {
+                        .plugin_tab_err = "open failed"
+                    }
+                    .plugin_tab_status = raw
+                } else {
+                    let tkey str = "ptab-" + tid
+                    .tabs.push({key: tkey, title: ttitle, path: "", kind: "plugin_tab", plugin_tab_id: tid, path_a: .plugin_diff_a, path_b: .plugin_diff_b, only_diff: false, dirty: false, bom: false, eol: "lf", readonly: true, loaded: true, cline: 1, ccol: 1, big: false, ro_reason: "", src: ""})
+                    .tab_count = .tab_count + 1
+                    .plugin_tab_count = .plugin_tab_count + 1
+                    .tab = .tab_count - 1
+                    .active_key = tkey
+                    .title_active = ttitle
+                    .path_active = ""
+                    .active_tab_kind = "plugin_tab"
+                    .active_plugin_tab_id = tid
+                    .plugin_tab_path_a = .plugin_diff_a
+                    .plugin_tab_path_b = .plugin_diff_b
+                    .plugin_tab_only_diff = false
+                    store.PluginTabApplyJson(raw)
+                    store.SessionSave()
+                }
+            }
+        }
+        .PluginTabToggleOnlyDiff -> {
+            if .active_plugin_tab_id != "" {
+                var next_od bool = true
+                if .plugin_tab_only_diff {
+                    next_od = false
+                }
+                .plugin_tab_only_diff = next_od
+                if .tab >= 0 && .tab < .tabs.len() {
+                    .tabs[.tab].only_diff = next_od
+                }
+                let raw str = code_editor_ape_tab_event(.active_plugin_tab_id, "toggle_only_diff", "{}")
+                store.PluginTabApplyJson(raw)
+            }
+        }
+        .PluginTabRefresh -> {
+            if .active_plugin_tab_id != "" {
+                let raw str = code_editor_ape_tab_view(.active_plugin_tab_id)
+                store.PluginTabApplyJson(raw)
+            }
+        }
+        .PluginTabRowClick(idx) -> {
+            if idx >= 0 && idx < .plugin_tab_rows.len() {
+                let row = .plugin_tab_rows[idx]
+                var target_path str = .plugin_tab_path_b
+                var target_line int = row.source_line_b ?? 0
+                if target_line <= 0 || target_path == "" {
+                    target_path = .plugin_tab_path_a
+                    target_line = row.source_line ?? 1
+                }
+                if target_path != "" {
+                    var line0 int = target_line - 1
+                    if line0 < 0 {
+                        line0 = 0
+                    }
+                    var found int = -1
+                    var i int = 0
+                    while i < .tabs.len() {
+                        if found < 0 {
+                            let fk str = .tabs[i].kind
+                            if fk == "file" && .tabs[i].path == target_path {
+                                found = i
+                            }
+                        }
+                        i = i + 1
+                    }
+                    if found >= 0 {
+                        store.TabActivate(found)
+                        code_editor_set_cursor(.active_key, line0, 0)
+                        store.SyncCursor(.active_key)
+                    } else {
+                        if exists(target_path).await {
+                            store.OpenPath(target_path)
+                            .diff_edit_key = .active_key
+                            .diff_edit_pend = true
+                            .diff_edit_line = line0
+                        }
+                    }
+                }
+            }
         }
         // 投影重建：pair 行两行展开（del 先 add 后）+单侧/ctx 行单行；
         // 三段按源侧继承（del 行取 l*、add 行取 r*、ctx 行取 l*——信封

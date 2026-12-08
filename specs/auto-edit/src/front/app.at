@@ -766,7 +766,45 @@ widget App {
                         }
                     }
 
-                    if !.store.diff_open {
+                    if !.store.diff_open && .store.active_tab_kind == "plugin_tab" {
+                        col (style: "flex-1 w-full overflow-hidden") {
+                            row (style: "h-8 items-center bg-muted/20 border-b border-border shrink-0 w-full gap-2 px-2") {
+                                text "[APE TAB: ${.store.active_plugin_tab_id}]" { style: "text-[11px] font-bold text-sky-400 shrink-0" }
+                                text .store.plugin_tab_title { style: "text-[12px] font-medium text-foreground shrink-0" }
+                                if .store.plugin_tab_only_diff {
+                                    button (text: "显示全部", variant: "outline") { onclick: .PluginTabToggleOnlyDiff
+                                        style: "h-6 px-2 text-[11px] text-sky-300" }
+                                }
+                                if !.store.plugin_tab_only_diff {
+                                    button (text: "仅看差异", variant: "text") { onclick: .PluginTabToggleOnlyDiff
+                                        style: "h-6 px-2 text-[11px] text-muted-foreground" }
+                                }
+                                text "${.store.plugin_tab_row_count}/${.store.plugin_tab_total_rows} 行" {
+                                    style: "text-[11px] text-muted-foreground ml-auto shrink-0"
+                                }
+                            }
+                            if .store.plugin_tab_err != "" {
+                                row (style: "h-6 items-center bg-red-500/10 px-2 shrink-0") {
+                                    text .store.plugin_tab_err { style: "text-[11px] text-red-400" }
+                                }
+                            }
+                            row (style: "h-6 items-center bg-muted/30 border-b border-border px-2 gap-3 shrink-0") {
+                                for c in .store.plugin_tab_cols {
+                                    text c.title { style: "text-[11px] font-bold text-muted-foreground shrink-0" }
+                                }
+                            }
+                            col (style: "flex-1 w-full overflow-y-auto p-1 gap-0.5") {
+                                for idx, r in .store.plugin_tab_rows {
+                                    button (text: r.summary, variant: "text") {
+                                        onclick: .PluginTabRowClick(idx)
+                                        style: "h-6 px-2 text-[11px] font-mono text-left w-full"
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if !.store.diff_open && .store.active_tab_kind != "plugin_tab" {
                         for i, t in .store.tabs {
                             if t.key == .store.active_key {
                                 // PLAN-013 T-02: 模式切换链——lang 按 big 态
@@ -1006,6 +1044,11 @@ widget App {
         .DiffToggleProvider -> { store.DiffToggleProvider() }
         .DiffToggleFilter -> { store.DiffToggleFilter() }
         .DiffToggleHideUnimportant -> { store.DiffToggleHideUnimportant() }
+        // PLAN-031: Typed-Tab `ui.editor_tab/v1` 薄委托。
+        .PluginTabOpenCsvDiff -> { store.PluginTabOpenCsvDiff() }
+        .PluginTabToggleOnlyDiff -> { store.PluginTabToggleOnlyDiff() }
+        .PluginTabRefresh -> { store.PluginTabRefresh() }
+        .PluginTabRowClick(idx) -> { store.PluginTabRowClick(idx) }
         // PLAN-012 T-03/T-04: 目录 diff 链薄委托。
         .DirDiffOpen -> { store.DirDiffOpen() }
         .DirAInput(v) -> { store.DirAInput(v) }

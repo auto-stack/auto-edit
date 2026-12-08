@@ -45,12 +45,13 @@ def golden_rows(name):
 
 def launch(port, env_extra):
     env = {**os.environ, **env_extra}
+    env.setdefault("AUTO_UI_ENGINE", "ace")
     # PLAN-017: APPDATA 隔离（矩阵 _t15_app 同款）——真实用户 APPDATA 的
     # auto-edit-session.json 会被会话恢复链读入（tab 集污染 → P17② tab
     # 计数假红；跨跑自毒循环）。隔离后零会话恢复，tab 集确定。
     env["APPDATA"] = tempfile.mkdtemp(prefix="auto011_smoke_ad_")
     return subprocess.Popen(
-        [AUTO_BIN, "run", "-r", "vm"],
+        [AUTO_BIN, "run", "-r", "av"],
         cwd=PROJECT, env={**env, "AUTOUI_MCP_PORT": str(port)},
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
@@ -62,7 +63,7 @@ def main():
         "AUTO_DIFF_B": os.path.join(FIX, "scattered.b.txt")})
     url = f"http://127.0.0.1:{port}/mcp"
     try:
-        if not wait_for_server(url, 30):
+        if not wait_for_server(url, 120):
             raise RuntimeError("MCP server did not start")
         mcp = McpClient(url)
         for _ in range(20):
@@ -253,7 +254,7 @@ def cap_instance():
     proc = launch(port, {"AUTO_DIFF_A": pa, "AUTO_DIFF_B": pb})
     url = f"http://127.0.0.1:{port}/mcp"
     try:
-        if not wait_for_server(url, 30):
+        if not wait_for_server(url, 120):
             raise RuntimeError("MCP server did not start (cap instance)")
         mcp = McpClient(url)
         for _ in range(20):
@@ -316,7 +317,7 @@ def edit_loop_instance():
     proc = launch(port, {"AUTO_DIFF_A": pa, "AUTO_DIFF_B": pb})
     url = f"http://127.0.0.1:{port}/mcp"
     try:
-        if not wait_for_server(url, 30):
+        if not wait_for_server(url, 120):
             raise RuntimeError("MCP server did not start (edit loop instance)")
         mcp = McpClient(url)
         for _ in range(20):

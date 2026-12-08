@@ -562,3 +562,15 @@ B 侧跳转（→B kb 激活+b1 光标读回——label 解析行号真值）。
 - **第一方插件包**：
   - `autoedit.diff-filters`（`diff.filter/v1`，`resource`）：`ignore_leading_trailing_ws`、`line_comment_prefixes`（`//`, `#`）、`unimportant_regex`（ISO 时间戳），覆盖 `.at`/`.rs`/`.js`/`.ts`/`.py`/`.toml`/`.txt`/`.log`；
   - `autoedit.diff-json-toml`（`diff.provider/v1`，`source` 编译为 `av.text-entry.str/1` ABC）：支持嵌套 JSON 与分节 TOML 的键序无关规范化及 `orig_line_a/b` 映射，语法错返回 `diagnostics` 触发自动降级原生文本并展示 amber `diff_ape_notice`。
+
+## Typed-Tab 与 ui.editor_tab/v1 CSV/TSV 表格 Diff（PLAN-031，SD-01）
+
+> 来源：消费 `auto-lang@cb2a641719` / `auto-ui@4f78367d`（`PLAN-1241` Wave VI-A2）+
+> `specs/auto-edit/plugins/diff-csv-table/` + `editor_store.at` / `app.at` 接线 +
+> `ape_editor_tab_e2e.py`（10/10 PASS）+ `ape_diff_e2e.py`（14/14 PASS）。
+> 架构锚：[004-ape-diff-extensions.md](../../designs/004-ape-diff-extensions.md) Step 2。
+
+- **Typed-Tab `tabs[]` 均一记录形**：`EditorStore.tabs` 统一携带 `{kind, plugin_tab_id, path_a, path_b, only_diff}`（`kind` ∈ `"file"` | `"plugin_tab"`），所有 `.tabs` 构造/重置点保持同构字段集合以通过 ACE/MIR 类型校验；`OpenPath` 切换回文件页签时显式复位 `active_tab_kind = "file"` 与 `active_plugin_tab_id = ""`。
+- **宿主原语与原生 `UiNode::Table` 渲染**：`editor_store.at` 接线 `code_editor_ape_tab_{open,event,close,view}`（`9943..=9946`），将插件响应 JSON 中的 `"view":` 改写为 `"vobj":` 规避 AutoUI `view` 关键字冲突；`app.at` 在 `active_tab_kind == "plugin_tab"` 时切换为主区插件页签视图，渲染工具条（仅看差异开关/刷新）与原生表格行，点击行经 `PluginTabRowClick` 跳转至原文件 `source_line`/`source_line_b` 且保留插件页签不销毁。
+- **第一方插件 `autoedit.diff-csv-table`**：位于 `specs/auto-edit/plugins/diff-csv-table/`（`ui.editor_tab/v1`，`payload: "source"`），使用 ACE 安全的字符串切片助手（`lcnt`/`lnth`/`ccnt`/`cnth`，避免 `List<Str>` 视图逃逸）实现 CSV/TSV 列对齐表格 Diff 与 `only_diff` 过滤；缺失行号输出 `"0"` 哨兵值，防止 `skip_serializing_if` 导致前端 `ObjectMissing` 陷阱。
+- **ACE 动态 JSON 守卫契约**：`DiffCompute`、`DiffNext`、`DiffPrev` 中对 APE 扩展字段（`active_provider`、`active_filter`、`important_adds`/`dels`、`unimportant_hunks`、`orig_lo`/`orig_ro`、`imp`、`h.important`）按 `.diff_ape_enabled` 门控；`v.ape_notice` 先经 `raw_env.contains("\"ape_notice\":{")` 确认非 `null` 对象后再读 `.degraded`/`.code`/`.message`（规避 `DynTypeMismatch`）；`file_size(.diff_a).await` 提到 `try/catch` 之外，仅在 `raw_fsz.contains("\"size\":")` 时解析 `.size`。

@@ -49,9 +49,14 @@ def pick_free_port(start=MCP_PORT_DEFAULT):
     import socket
     for port in range(start, start + 100):
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-            if s.connect_ex(("127.0.0.1", port)) != 0:
+            try:
+                s.bind(("127.0.0.1", port))
                 return port
-    raise RuntimeError(f"No free port in [{start}, {start + 100})")
+            except OSError:
+                continue
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
 
 
 AUTO_BIN = os.environ.get("AUTO_BIN") or shutil.which("auto") or ""

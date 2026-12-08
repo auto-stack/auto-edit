@@ -1,0 +1,18 @@
+{
+    schema: "ape.plugin/v2"
+    id: "autoedit.diff-csv-table"
+    version: "1.0.0"
+    host: "autoedit"
+    host_api: "1.0.0"
+    permissions: ["ui.render"]
+    contributes: [
+        {
+            id: "csv-table"
+            point: "ui.editor_tab/v1"
+            language: "csv"
+            suffixes: [".csv", ".tsv"]
+            payload: "source"
+            file: "csv_tab.at"
+        }
+    ]
+}
