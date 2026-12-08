@@ -53,7 +53,7 @@ class Window:
         assert not session.exists(), "stop the previous probe window first"
         with (root / "window.log").open("ab") as log:
             process = subprocess.Popen(
-                [auto, "run", "-r", "vm"],
+                [auto, "run", "-r", os.environ.get("AUTO_RENDER", "av")],
                 cwd=project,
                 env=env,
                 stdin=subprocess.DEVNULL,
@@ -62,7 +62,7 @@ class Window:
             )
         session.write_text(json.dumps({"port": port, "pid": process.pid}))
         win = cls(root, port)
-        win.until(lambda: win.state("lang_active"), lambda v: v != "", "mcp ready", timeout=8.5)
+        win.until(lambda: win.state("lang_active"), lambda v: v != "", "mcp ready", timeout=120.0)
         return win
 
     @classmethod

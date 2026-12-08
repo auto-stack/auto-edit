@@ -50,7 +50,7 @@ class Window:
         assert not session.exists(), "stop the previous probe window first"
         with (root / "window.log").open("ab") as log:
             process = subprocess.Popen(
-                [auto, "run", "-r", "vm"], cwd=project, env=env,
+                [auto, "run", "-r", os.environ.get("AUTO_RENDER", "av")], cwd=project, env=env,
                 stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
             )
         session.write_text(json.dumps({"port": port, "pid": process.pid}))

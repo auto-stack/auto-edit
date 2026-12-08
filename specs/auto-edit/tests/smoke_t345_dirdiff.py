@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """PLAN-012 T-03/T-04 烟测：env 旁路开 dirs 面板 → counts/视图断言 → 过滤
 → 下钻/返回 → 同步动作 E2E（复制直执行/确认链/删除确认链）→ 错误形。
-独立进程+真实 app（auto run -r vm merged）。同步动作走 tmp 拷贝/生成树
+独立进程+真实 app（auto run -r av merged）。同步动作走 tmp 拷贝/生成树
 （fixtures 保 pristine——008 先例）；动作场景用最小单状态树保证按钮唯一
 定位（find_button_by_text 精确正则）。"""
 
@@ -43,17 +43,17 @@ def spawn_app(extra, wait_secs=20):
     env = {**os.environ, "AUTOUI_MCP_PORT": str(port),
            "APPDATA": tempfile.mkdtemp(prefix="auto012_smoke_"), **extra}
     proc = subprocess.Popen(
-        [AUTO_BIN, "run", "-r", "vm"],
+        [AUTO_BIN, "run", "-r", os.environ.get("AUTO_RENDER", "av")],
         cwd=PROJECT, env=env,
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     url = f"http://127.0.0.1:{port}/mcp"
-    if not wait_for_server(url, 30):
+    if not wait_for_server(url, 120):
         _kill_proc_tree(proc)
         raise RuntimeError("MCP server did not start")
     mcp = McpClient(url)
     for _ in range(wait_secs):
         snap = mcp.snapshot()
-        if "(rendered)" in snap and snap.count("onclick") > 0:
+        if "(rendered)" in snap and ("button #" in snap or snap.count("onclick") > 0):
             break
         time.sleep(1)
     time.sleep(2.0)

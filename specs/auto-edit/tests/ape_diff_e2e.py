@@ -68,7 +68,7 @@ class Window:
         log_path = root / "window.log"
         log_f = log_path.open("ab")
         process = subprocess.Popen(
-            [str(auto), "run", "-r", "av"],
+            [str(auto), "run", "-r", os.environ.get("AUTO_RENDER", "av")],
             cwd=str(project),
             env=env,
             stdin=subprocess.DEVNULL,

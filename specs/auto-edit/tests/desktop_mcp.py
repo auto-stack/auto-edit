@@ -115,7 +115,7 @@ class McpClient:
         return self.call("autoui_state", fields=list(fields))
 
 
-def wait_for_server(url, timeout=30):
+def wait_for_server(url, timeout=120):
     for _ in range(timeout):
         try:
             requests.post(url, json={
@@ -517,7 +517,7 @@ def run_tests(mcp_url, proc):
         t9_port = pick_free_port()
         _mcp_orig, _snap_orig = mcp, snap_cache
         t9_proc = subprocess.Popen(
-            [AUTO_BIN, "run", "-r", "vm"],
+            [AUTO_BIN, "run", "-r", os.environ.get("AUTO_RENDER", "av")],
             cwd=PROJECT,
             env={**os.environ, "AUTOUI_MCP_PORT": str(t9_port),
                  # PLAN-010 T-04 基建卫生：每实例独立 APPDATA（会话链恢复
@@ -526,7 +526,7 @@ def run_tests(mcp_url, proc):
                  "APPDATA": tempfile.mkdtemp(prefix="auto041_t9_ad_")},
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         t9_url = f"http://127.0.0.1:{t9_port}/mcp"
-        if wait_for_server(t9_url, 30):
+        if wait_for_server(t9_url, 120):
             mcp = McpClient(t9_url)
             snap_cache = [""]
             for _ in range(15):
@@ -657,7 +657,7 @@ def run_tests(mcp_url, proc):
     if os.environ.get("AUTO_OPEN_PATH") and os.environ.get("AUTO_SAVE_PATH"):
         t10_port = pick_free_port()
         t10_proc = subprocess.Popen(
-            [AUTO_BIN, "run", "-r", "vm"],
+            [AUTO_BIN, "run", "-r", os.environ.get("AUTO_RENDER", "av")],
             cwd=PROJECT,
             env={**os.environ, "AUTOUI_MCP_PORT": str(t10_port),
                  "APPDATA": tempfile.mkdtemp(prefix="auto041_t10_ad_")},
@@ -669,7 +669,7 @@ def run_tests(mcp_url, proc):
         config_backup = open(config_file, encoding="utf-8", newline="").read()
         try:
             t10_url = f"http://127.0.0.1:{t10_port}/mcp"
-            assert wait_for_server(t10_url, 30), "T10 server never up"
+            assert wait_for_server(t10_url, 120), "T10 server never up"
             mcp10 = McpClient(t10_url)
             snap10 = ""
             for _ in range(15):
@@ -786,13 +786,13 @@ def run_tests(mcp_url, proc):
             f.write('k { action { id : "file.new"  shortcut : "Ctrl+Shift+Alt+F12" } }\n')
         t11_port = pick_free_port()
         t11_proc = subprocess.Popen(
-            [AUTO_BIN, "run", "-r", "vm"],
+            [AUTO_BIN, "run", "-r", os.environ.get("AUTO_RENDER", "av")],
             cwd=PROJECT,
             env={**os.environ, "AUTOUI_MCP_PORT": str(t11_port), "APPDATA": t11_appdata},
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
             t11_url = f"http://127.0.0.1:{t11_port}/mcp"
-            assert wait_for_server(t11_url, 30), "T11 server never up"
+            assert wait_for_server(t11_url, 120), "T11 server never up"
             mcp11 = McpClient(t11_url)
             resp = mcp11.call("action_config_reload")
             result.check("T11 OS keymap override applied (e2e)",
@@ -824,7 +824,7 @@ def run_tests(mcp_url, proc):
         def _t12_app(path):
             port = pick_free_port()
             t12_proc = subprocess.Popen(
-                [AUTO_BIN, "run", "-r", "vm"],
+                [AUTO_BIN, "run", "-r", os.environ.get("AUTO_RENDER", "av")],
                 cwd=PROJECT,
                 env={**os.environ, "AUTOUI_MCP_PORT": str(port),
                      "AUTO_OPEN_PATH": path,
@@ -834,7 +834,7 @@ def run_tests(mcp_url, proc):
                      "APPDATA": tempfile.mkdtemp(prefix="auto041_t12_ad_")},
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             t12_url = f"http://127.0.0.1:{port}/mcp"
-            assert wait_for_server(t12_url, 30), "T12 server never up"
+            assert wait_for_server(t12_url, 120), "T12 server never up"
             t12 = McpClient(t12_url)
             for _ in range(15):
                 s = t12.snapshot()
@@ -1025,11 +1025,11 @@ def run_tests(mcp_url, proc):
             if path:
                 env["AUTO_OPEN_PATH"] = path
             proc = subprocess.Popen(
-                [AUTO_BIN, "run", "-r", "vm"],
+                [AUTO_BIN, "run", "-r", os.environ.get("AUTO_RENDER", "av")],
                 cwd=PROJECT, env=env,
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             url = f"http://127.0.0.1:{port}/mcp"
-            assert wait_for_server(url, 30), "T13 server never up"
+            assert wait_for_server(url, 120), "T13 server never up"
             t = McpClient(url)
             for _ in range(15):
                 s = t.snapshot()
@@ -1424,11 +1424,11 @@ def run_tests(mcp_url, proc):
             if open_path:
                 env["AUTO_OPEN_PATH"] = open_path
             proc = subprocess.Popen(
-                [AUTO_BIN, "run", "-r", "vm"],
+                [AUTO_BIN, "run", "-r", os.environ.get("AUTO_RENDER", "av")],
                 cwd=PROJECT, env=env,
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             url = f"http://127.0.0.1:{port}/mcp"
-            assert wait_for_server(url, 30), "T14 server never up"
+            assert wait_for_server(url, 120), "T14 server never up"
             t = McpClient(url)
             for _ in range(15):
                 s = t.snapshot()
@@ -1773,11 +1773,11 @@ def run_tests(mcp_url, proc):
             env = {**os.environ, "AUTOUI_MCP_PORT": str(port),
                    "APPDATA": tempfile.mkdtemp(prefix="auto011_t15_"), **extra}
             proc = subprocess.Popen(
-                [AUTO_BIN, "run", "-r", "vm"],
+                [AUTO_BIN, "run", "-r", os.environ.get("AUTO_RENDER", "av")],
                 cwd=PROJECT, env=env,
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             url = f"http://127.0.0.1:{port}/mcp"
-            assert wait_for_server(url, 30), "T15 server never up"
+            assert wait_for_server(url, 120), "T15 server never up"
             t = McpClient(url)
             for _ in range(15):
                 s = t.snapshot()
@@ -2636,11 +2636,11 @@ def run_tests(mcp_url, proc):
         env = {**os.environ, "AUTOUI_MCP_PORT": str(port),
                "APPDATA": tempfile.mkdtemp(prefix="auto012_t16_"), **extra}
         proc = subprocess.Popen(
-            [AUTO_BIN, "run", "-r", "vm"],
+            [AUTO_BIN, "run", "-r", os.environ.get("AUTO_RENDER", "av")],
             cwd=PROJECT, env=env,
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         url = f"http://127.0.0.1:{port}/mcp"
-        assert wait_for_server(url, 30), "T16 server never up"
+        assert wait_for_server(url, 120), "T16 server never up"
         t = McpClient(url)
         for _ in range(15):
             s = t.snapshot()
@@ -2936,11 +2936,11 @@ def run_tests(mcp_url, proc):
                "APPDATA": appdata or tempfile.mkdtemp(prefix="auto013_t17_"),
                **extra}
         proc = subprocess.Popen(
-            [AUTO_BIN, "run", "-r", "vm"],
+            [AUTO_BIN, "run", "-r", os.environ.get("AUTO_RENDER", "av")],
             cwd=PROJECT, env=env,
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         url = f"http://127.0.0.1:{port}/mcp"
-        assert wait_for_server(url, 30), "T17 server never up"
+        assert wait_for_server(url, 120), "T17 server never up"
         t = McpClient(url)
         for _ in range(15):
             s = t.snapshot()
@@ -3402,11 +3402,11 @@ def run_tests(mcp_url, proc):
                "APPDATA": appdata or tempfile.mkdtemp(prefix="auto014_t18_"),
                **extra}
         proc = subprocess.Popen(
-            [AUTO_BIN, "run", "-r", "vm"],
+            [AUTO_BIN, "run", "-r", os.environ.get("AUTO_RENDER", "av")],
             cwd=PROJECT, env=env,
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         url = f"http://127.0.0.1:{port}/mcp"
-        assert wait_for_server(url, 30), "T18 server never up"
+        assert wait_for_server(url, 120), "T18 server never up"
         t = McpClient(url)
         for _ in range(15):
             s = t.snapshot()

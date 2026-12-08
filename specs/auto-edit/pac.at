@@ -1,7 +1,7 @@
 // pac.at — auto-edit（PLAN-003 单工程双轨，jade-edit R-1 裁定 A' 同款）。
 //
-// render: ["vm","vue"] 单声明 + 双命令分工：
-//   vm 轨：  auto run -r vm    （运行期渲染覆盖，iced 原生窗）
+// render: ["vm","vue"] 声明 + 运行期覆盖（auto-man 禁止 pac.at 写 "av"）：
+//   av 轨：  auto run -r av    （运行期渲染覆盖，ACE/AV 原生窗；merged / --no-merge split）
 //   vue 轨：auto build --gen-only --lenient -r vue（build 期覆盖，生成
 //           Vue3+Vite 工程；--lenient = S001 schema 漂移豁免——PLAN-630
 //           menubar 族 props 未进 aura schema，上游债，T-00 P-1/P-2）
