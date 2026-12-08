@@ -1,0 +1,5 @@
+[
+  {"needle": "TODO", "kind": "gutter_badge", "text": "TODO", "tone": "warning"},
+  {"needle": "FIXME", "kind": "gutter_badge", "text": "FIXME", "tone": "error"},
+  {"needle": "NOTE", "kind": "line_end", "text": "NOTE", "tone": "info"}
+]

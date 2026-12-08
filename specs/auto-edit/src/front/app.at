@@ -1096,6 +1096,12 @@ widget App {
         .LspFormat -> { store.LspFormat() }
         .ApeDocDidSave -> { store.ApeDocDidSave() }
         .ApeDocDidChange -> { store.ApeDocDidChange() }
+        // PLAN-033: Wave VI Base C (`editor.syntax/v2` + `editor.folding/v1` + `editor.decoration/v1`) 薄委托。
+        .ApeSyntaxViewportRefresh -> { store.ApeSyntaxViewportRefresh() }
+        .ApeFoldingRefresh -> { store.ApeFoldingRefresh() }
+        .ApeFoldToggleFirst -> { store.ApeFoldToggleFirst() }
+        .ApeDecorationsRefresh -> { store.ApeDecorationsRefresh() }
+        .ApeViewRefreshAll -> { store.ApeViewRefreshAll() }
         // PLAN-012 T-03/T-04: 目录 diff 链薄委托。
         .DirDiffOpen -> { store.DirDiffOpen() }
         .DirAInput(v) -> { store.DirAInput(v) }

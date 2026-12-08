@@ -1,0 +1,8 @@
+[
+  {
+    "strategy": "marker_pair",
+    "start_prefix": "// #region",
+    "end_prefix": "// #endregion",
+    "kind": "region"
+  }
+]

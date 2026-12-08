@@ -1,0 +1,11 @@
+{
+  schema: "ape.plugin/v2"
+  id: "autoedit.syntax-fold-decor"
+  version: "1.0.0"
+  host: "autoedit"
+  contributes: [
+    { id: "syn2", point: "editor.syntax/v2", language: "auto", suffixes: [".at"], payload: "resource", file: "syntax_v2.json" }
+    { id: "fold", point: "editor.folding/v1", language: "auto", suffixes: [".at"], payload: "resource", file: "folding.json" }
+    { id: "dec", point: "editor.decoration/v1", language: "auto", suffixes: [".at"], payload: "resource", file: "decorations.json" }
+  ]
+}

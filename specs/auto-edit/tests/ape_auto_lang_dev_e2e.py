@@ -131,7 +131,7 @@ fn main() {
         } else if msg.contains("\"method\":\"textDocument/documentSymbol\"") {
             if let Some(id) = extract_id(&msg) {
                 let body = format!(
-                    "{{\"jsonrpc\":\"2.0\",\"id\":{},\"result\":[{{\"name\":\"lsp_main\",\"kind\":12,\"range\":{{\"start\":{{\"line\":0,\"character\":0}},\"end\":{{\"line\":2,\"character\":1}}}},\"selectionRange\":{{\"start\":{{\"line\":0,\"character\":3}},\"end\":{{\"line\":0,\"character\":11}}}}}},{{\"name\":\"lsp_helper\",\"kind\":12,\"range\":{{\"start\":{{\"line\":3,\"character\":0}},\"end\":{{\"line\":3,\"character\":10}}}},\"selectionRange\":{{\"start\":{{\"line\":3,\"character\":3}},\"end\":{{\"line\":3,\"character\":13}}}}}}]}}",
+                    "{{\"jsonrpc\":\"2.0\",\"id\":{},\"result\":[{{\"name\":\"lsp_main\",\"kind\":12,\"range\":{{\"start\":{{\"line\":0,\"character\":0}},\"end\":{{\"line\":2,\"character\":1}}}},\"selectionRange\":{{\"start\":{{\"line\":0,\"character\":3}},\"end\":{{\"line\":0,\"character\":11}}}}}},{{\"name\":\"lsp_helper\",\"kind\":12,\"range\":{{\"start\":{{\"line\":4,\"character\":0}},\"end\":{{\"line\":4,\"character\":15}}}},\"selectionRange\":{{\"start\":{{\"line\":4,\"character\":3}},\"end\":{{\"line\":4,\"character\":13}}}}}}]}}",
                     id
                 );
                 send_frame(&mut writer, &body);
@@ -243,6 +243,7 @@ def main():
         win.dispatch("TaskProblemJump", {"task_jump_idx": 0})
         win.until(lambda: win.state("title_active"), lambda v: v == "main.at", "problem jump opened main.at")
         win.until(lambda: win.state("line"), lambda v: v == 3, "main.at loaded and cursor placed at line 3")
+        main_tab = win.state("tab")
 
         # 4. TaskRun auto.run -> running -> TaskCancel -> cancelled
         win.dispatch("TaskRun", {
@@ -267,8 +268,8 @@ def main():
         assert win.state("lsp_nav_count") == 1, win.state("lsp_nav_count")
         assert win.state("line") == 1, win.state("line")
 
-        # 7. Switch back to main.at (tab index 1) -> LspFormat -> ActSave -> disk formatted + didSave marker
-        win.dispatch("TabActivate(1)")
+        # 7. Switch back to main.at -> LspFormat -> ActSave -> disk formatted + didSave marker
+        win.dispatch(f"TabActivate({main_tab})")
         win.until(lambda: win.state("title_active"), lambda v: v == "main.at", "switched back to main.at")
         win.dispatch("LspFormat")
         win.until(lambda: win.state("lsp_format_edits"), lambda v: isinstance(v, int) and v >= 1, "LspFormat applied edits")

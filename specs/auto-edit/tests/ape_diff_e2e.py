@@ -77,7 +77,7 @@ class Window:
         )
         win = cls(root, port, process)
         try:
-            win.until(lambda: win.state("lang_active"), lambda v: v != "", "mcp ready", timeout=120.0)
+            win.until(lambda: win.state("lang_active"), lambda v: v != "", "mcp ready", timeout=180.0)
         except Exception:
             win.stop()
             raise

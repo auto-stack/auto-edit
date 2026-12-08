@@ -436,6 +436,28 @@ store EditorStore {
         var ape_doc_lsp_notified bool = false
         var ape_doc_stale_skipped bool = false
         var ape_doc_debounced bool = false
+        // PLAN-033: Wave VI Base C (editor.syntax/v2 + editor.folding/v1 + editor.decoration/v1)
+        var ape_syn2_start_line int = 0
+        var ape_syn2_end_line int = 0
+        var ape_syn2_carry_state str = ""
+        var ape_syn2_next_state str = ""
+        var ape_syn2_token_count int = 0
+        var ape_syn2_plugin_id str = ""
+        var ape_syn2_err str = ""
+        var ape_fold_start_line int = 0
+        var ape_fold_end_line int = 0
+        var ape_fold_count int = 0
+        var ape_fold_first_start int = -1
+        var ape_fold_first_end int = -1
+        var ape_fold_plugin_id str = ""
+        var ape_fold_err str = ""
+        var ape_decor_start_line int = 0
+        var ape_decor_end_line int = 0
+        var ape_decor_count int = 0
+        var ape_decor_first_text str = ""
+        var ape_decor_first_line int = -1
+        var ape_decor_plugin_id str = ""
+        var ape_decor_err str = ""
     }
 
     msg {
@@ -505,6 +527,8 @@ store EditorStore {
         TaskCatalogRefresh, TaskApplyPollJson(str), TaskRun, TaskPoll, TaskTick, TaskCancel,
         TaskProblemJump, TaskProblemJumpAt(int), TaskPanelToggle, TaskPanelClose,
         LspRefreshSymbols, LspNavigate, LspFormat, ApeDocEmit(str), ApeDocDidSave, ApeDocDidChange,
+        // PLAN-033: Wave VI Base C (`editor.syntax/v2` + `editor.folding/v1` + `editor.decoration/v1`) 消息。
+        ApeSyntaxViewportRefresh, ApeFoldingRefresh, ApeFoldToggleFirst, ApeDecorationsRefresh, ApeViewRefreshAll,
         // PLAN-011 T-02: env 旁路 Tick 消费臂（AUTO_DIFF_A 在档时首拍
         // 自开——矩阵驱动面确定性保障；menubar 展开项不进 vtree 实勘
         // 2044 复认+键盘路径 AltGr 疑虑，双双不可作矩阵依赖）。
@@ -4240,6 +4264,87 @@ store EditorStore {
         }
         .ApeDocDidChange -> {
             store.ApeDocEmit("did_change")
+        }
+        // ---- PLAN-033: Wave VI Base C (syntax/v2 + folding/v1 + decoration/v1) ----
+        .ApeSyntaxViewportRefresh -> {
+            if .tab >= 0 && .tab < .tabs.len() && .tabs[.tab].loaded {
+                let raw str = code_editor_ape_syntax_viewport(.tabs[.tab].key, .ape_syn2_start_line, .ape_syn2_end_line, .ape_syn2_carry_state)
+                if raw != "" {
+                    let v = json.to_value(raw)
+                    .ape_syn2_plugin_id = v.plugin_id ?? ""
+                    .ape_syn2_err = v.err ?? ""
+                    if raw.contains("\"next_state\":null") {
+                        .ape_syn2_next_state = ""
+                    } else {
+                        .ape_syn2_next_state = v.next_state ?? ""
+                    }
+                    var toks = v.tokens ?? []
+                    var tcnt int = 0
+                    for tok in toks {
+                        tcnt = tcnt + 1
+                    }
+                    .ape_syn2_token_count = tcnt
+                }
+            }
+        }
+        .ApeFoldingRefresh -> {
+            if .tab >= 0 && .tab < .tabs.len() && .tabs[.tab].loaded {
+                let raw str = code_editor_ape_folding(.tabs[.tab].key, .ape_fold_start_line, .ape_fold_end_line)
+                if raw != "" {
+                    let v = json.to_value(raw)
+                    .ape_fold_plugin_id = v.plugin_id ?? ""
+                    .ape_fold_err = v.err ?? ""
+                    var rngs = v.ranges ?? []
+                    var fcnt int = 0
+                    var fs int = -1
+                    var fe int = -1
+                    for r in rngs {
+                        if fcnt == 0 {
+                            fs = r.start_line ?? -1
+                            fe = r.end_line ?? -1
+                        }
+                        fcnt = fcnt + 1
+                    }
+                    .ape_fold_count = fcnt
+                    .ape_fold_first_start = fs
+                    .ape_fold_first_end = fe
+                }
+            }
+        }
+        .ApeFoldToggleFirst -> {
+            if .tab >= 0 && .tab < .tabs.len() && .tabs[.tab].loaded && .ape_fold_first_start >= 0 {
+                code_editor_fold_toggle(.tabs[.tab].key, .ape_fold_first_start)
+                .fold_hidden = code_editor_fold_hidden_count(.tabs[.tab].key)
+            }
+        }
+        .ApeDecorationsRefresh -> {
+            if .tab >= 0 && .tab < .tabs.len() && .tabs[.tab].loaded {
+                let raw str = code_editor_ape_decorations(.tabs[.tab].key, .ape_decor_start_line, .ape_decor_end_line)
+                if raw != "" {
+                    let v = json.to_value(raw)
+                    .ape_decor_plugin_id = v.plugin_id ?? ""
+                    .ape_decor_err = v.err ?? ""
+                    var items = v.items ?? []
+                    var dcnt int = 0
+                    var ft str = ""
+                    var fl int = -1
+                    for it in items {
+                        if dcnt == 0 {
+                            ft = it.text ?? ""
+                            fl = it.line ?? -1
+                        }
+                        dcnt = dcnt + 1
+                    }
+                    .ape_decor_count = dcnt
+                    .ape_decor_first_text = ft
+                    .ape_decor_first_line = fl
+                }
+            }
+        }
+        .ApeViewRefreshAll -> {
+            store.ApeSyntaxViewportRefresh()
+            store.ApeFoldingRefresh()
+            store.ApeDecorationsRefresh()
         }
     }
 }
