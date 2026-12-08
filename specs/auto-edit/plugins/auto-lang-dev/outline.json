@@ -1,0 +1,7 @@
+[
+  {"prefix": "fn ", "level": 1, "strip_prefix": true},
+  {"prefix": "type ", "level": 1, "strip_prefix": true},
+  {"prefix": "spec ", "level": 1, "strip_prefix": true},
+  {"prefix": "widget ", "level": 1, "strip_prefix": true},
+  {"prefix": "store ", "level": 1, "strip_prefix": true}
+]

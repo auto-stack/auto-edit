@@ -1,0 +1,25 @@
+# APE Wave VI Base B/D：`auto-lang-dev` 自举开发包（modules/ape-auto-lang-dev）
+
+> 来源：PLAN-032 交付（`specs/auto-edit/plugins/auto-lang-dev/` + `editor_store.at` / `app.at` 接线）+
+> `ape_auto_lang_dev_e2e.py`（18/18 PASS）+ `ape_editor_tab_e2e.py`（10/10 PASS）+ `ape_diff_e2e.py`（14/14 PASS）。
+
+## 1. 第一方插件 `autoedit.auto-lang-dev`
+
+位于 `specs/auto-edit/plugins/auto-lang-dev/`（`ape.plugin/v2`，`host: "autoedit"`）：
+- `permissions`: `["process.task", "process.lsp"]`
+- `activation_events`: `["on_did_save:.at", "on_did_change:auto"]`
+- `contributes`:
+  - `process.task/v1`（`tasks.json`）：`auto.check`（`problem_matcher: "auto"`）、`auto.build`、`auto.run`、`auto.test`
+  - `language.lsp/v1`（`lsp.json`）：`auto-lsp`（stdio JSON-RPC LSP 会话）
+  - `editor.outline/v1`（`outline.json`）：当 `auto-lsp` 不可用时为 `.at` 提供 `syntax_fallback` 大纲规则（`fn`/`type`/`spec`/`widget`/`store`）
+
+## 2. `EditorStore` 与 `App` 接线契约
+
+- **受控外部任务（Base B）**：
+  - `TaskCatalogRefresh` / `TaskRun` / `TaskPoll` / `TaskTick` / `TaskCancel` / `TaskApplyPollJson` 消费 `code_editor_ape_task_{catalog,run,poll,cancel}`，默认工作区回退 `.ws_dir`。
+  - ACE 动态 JSON 守卫：`TaskApplyPollJson` 先检查 `!raw.contains("\"exit_code\":null") && raw.contains("\"exit_code\":")` 再读 `.exit_code`；`TaskProblem` 不无条件读取可选 `col` 字段。
+  - `app.at` 在 `.store.task_panel_open` 为真时渲染底部任务输出与可点击问题列表抽屉；`TaskProblemJump` 解析相对/绝对路径并复用 `OpenPath` + `diff_edit_pend` 光标落点协议跳转到目标文件与行号。
+- **LSP 深度桥接与文档事件（Base D）**：
+  - 双轨大纲：`LspRefreshSymbols` 调用 `code_editor_ape_lsp_symbols`，记录 `lsp_outline_source`（`"lsp"` | `"syntax_fallback"` | `"none"`）与 `lsp_symbol_count`。
+  - 跳转与格式化：`LspNavigate` 调用 `code_editor_ape_lsp_navigate`（支持同文件光标跳转与跨文件 `OpenPath` 跳转）；`LspFormat` 调用 `code_editor_ape_lsp_format` 逆序应用 `TextEdit` 并标脏。
+  - 文档事件钩子：`WriteFidelity` 两保存臂成功后自动触发 `ApeDocDidSave`，`SrcChanged` 自动触发 `ApeDocDidChange`，经 `code_editor_ape_doc_event` 分发到 `on_did_save`/`on_did_change` 订阅插件与活跃 LSP 会话。

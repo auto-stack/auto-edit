@@ -875,6 +875,38 @@ widget App {
                             }
                         }
                     }
+
+                    if .store.task_panel_open {
+                        col (style: "w-full shrink-0") {
+                            col (style: "h-px w-full bg-border")
+                            row (style: "h-7 items-center bg-muted/30 shrink-0 gap-3 px-2") {
+                                text .store.task_id {
+                                    style: "text-[11px] font-bold text-muted-foreground"
+                                }
+                                text .store.task_status {
+                                    style: "text-[11px] text-muted-foreground"
+                                }
+                                button (text: "取消", variant: "text") { onclick: .TaskCancel
+                                    style: "text-[11px] h-5 px-1 text-muted-foreground" }
+                                button (text: "×", variant: "text") { onclick: .TaskPanelClose
+                                    style: "text-[11px] h-5 px-1 text-muted-foreground" }
+                                text "问题" {
+                                    style: "text-[11px] text-muted-foreground ml-auto"
+                                }
+                            }
+                            col (style: "p-2 max-h-40 w-full overflow-hidden bg-muted/10 shrink-0") {
+                                text .store.task_output {
+                                    style: "text-[11px] font-mono text-foreground"
+                                }
+                                for pidx, pr in .store.task_problems {
+                                    button (text: pr.label, variant: "text") {
+                                        onclick: .TaskProblemJump
+                                        style: "text-[11px] font-mono text-amber-400 h-5 px-1"
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
@@ -972,6 +1004,8 @@ widget App {
             // PLAN-022 T-03: 帧探针采样（双门内零行为——steady 首帧段
             // 帧值捕获，bench MCP/标记双读回）。
             store.FrameProbeTick()
+            // PLAN-032: 异步 task 轮询。
+            store.TaskTick()
         }
         .TabActivate(i) -> { store.TabActivate(i) }
         .SrcChanged(i) -> { store.SrcChanged(i) }
@@ -1049,6 +1083,19 @@ widget App {
         .PluginTabToggleOnlyDiff -> { store.PluginTabToggleOnlyDiff() }
         .PluginTabRefresh -> { store.PluginTabRefresh() }
         .PluginTabRowClick(idx) -> { store.PluginTabRowClick(idx) }
+        // PLAN-032: Wave VI Base B (`process.task/v1`) + Base D (`language.lsp/v1`) 薄委托。
+        .TaskCatalogRefresh -> { store.TaskCatalogRefresh() }
+        .TaskRun -> { store.TaskRun() }
+        .TaskPoll -> { store.TaskPoll() }
+        .TaskCancel -> { store.TaskCancel() }
+        .TaskProblemJump -> { store.TaskProblemJump() }
+        .TaskPanelToggle -> { store.TaskPanelToggle() }
+        .TaskPanelClose -> { store.TaskPanelClose() }
+        .LspRefreshSymbols -> { store.LspRefreshSymbols() }
+        .LspNavigate -> { store.LspNavigate() }
+        .LspFormat -> { store.LspFormat() }
+        .ApeDocDidSave -> { store.ApeDocDidSave() }
+        .ApeDocDidChange -> { store.ApeDocDidChange() }
         // PLAN-012 T-03/T-04: 目录 diff 链薄委托。
         .DirDiffOpen -> { store.DirDiffOpen() }
         .DirAInput(v) -> { store.DirAInput(v) }

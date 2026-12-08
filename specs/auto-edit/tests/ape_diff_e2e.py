@@ -104,6 +104,13 @@ class Window:
         start = time.monotonic()
         last = None
         while time.monotonic() - start < timeout:
+            if self.proc.poll() is not None:
+                log_tail = ""
+                try:
+                    log_tail = (self.root / "window.log").read_text(encoding="utf-8", errors="replace")[-1500:]
+                except OSError:
+                    pass
+                raise RuntimeError(f"window exited early (code={self.proc.returncode}):\n{log_tail}")
             try:
                 last = observe()
                 if predicate(last):

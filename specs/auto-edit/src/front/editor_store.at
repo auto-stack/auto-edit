@@ -403,6 +403,39 @@ store EditorStore {
         var diff_catalog_json str = ""
         var diff_catalog_providers int = 0
         var diff_catalog_filters int = 0
+        // PLAN-032: Wave VI Base B (process.task/v1) + Base D (language.lsp/v1 & doc events)
+        var task_panel_open bool = false
+        var task_catalog_count int = 0
+        var task_catalog list = []
+        var task_plugin_id str = "autoedit.auto-lang-dev"
+        var task_id str = "auto.check"
+        var task_args_json str = "[]"
+        var task_workspace str = ""
+        var task_run_id str = ""
+        var task_status str = ""
+        var task_exit_code int = -1
+        var task_next_seq int = 0
+        var task_output str = ""
+        var task_err str = ""
+        var task_problems list = []
+        var task_problem_count int = 0
+        var task_jump_idx int = 0
+        var lsp_outline_source str = "none"
+        var lsp_symbol_count int = 0
+        var lsp_nav_mode str = "definition"
+        var lsp_nav_line int = 0
+        var lsp_nav_col int = 0
+        var lsp_nav_count int = 0
+        var lsp_nav_uri str = ""
+        var lsp_nav_target_line int = 0
+        var lsp_format_edits int = 0
+        var lsp_err str = ""
+        var ape_doc_last_kind str = ""
+        var ape_doc_last_rev int = 0
+        var ape_doc_dispatched_count int = 0
+        var ape_doc_lsp_notified bool = false
+        var ape_doc_stale_skipped bool = false
+        var ape_doc_debounced bool = false
     }
 
     msg {
@@ -468,6 +501,10 @@ store EditorStore {
         // PLAN-031: Typed-Tab & `ui.editor_tab/v1` 消息。
         PluginTabOpenCsvDiff, PluginTabApplyJson(str), PluginTabToggleOnlyDiff,
         PluginTabRefresh, PluginTabRowClick(int),
+        // PLAN-032: Wave VI Base B (`process.task/v1`) + Base D (`language.lsp/v1`) 消息。
+        TaskCatalogRefresh, TaskApplyPollJson(str), TaskRun, TaskPoll, TaskTick, TaskCancel,
+        TaskProblemJump, TaskProblemJumpAt(int), TaskPanelToggle, TaskPanelClose,
+        LspRefreshSymbols, LspNavigate, LspFormat, ApeDocEmit(str), ApeDocDidSave, ApeDocDidChange,
         // PLAN-011 T-02: env 旁路 Tick 消费臂（AUTO_DIFF_A 在档时首拍
         // 自开——矩阵驱动面确定性保障；menubar 展开项不进 vtree 实勘
         // 2044 复认+键盘路径 AltGr 疑虑，双双不可作矩阵依赖）。
@@ -888,6 +925,7 @@ store EditorStore {
             // PLAN-017 T-03: 净形 live 预览标记（键入主源——Tick 单拍
             // 合并消费）。
             store.DiffBufLiveMark(i)
+            store.ApeDocDidChange()
             .console = console_lines()
         }
         .CursorMoved(i) -> {
@@ -3736,6 +3774,7 @@ store EditorStore {
                             // PLAN-017 T-02: 保存感知钩子（两臂同位——big
                             // 直写臂同钩；保存失败臂不进=零动作）。
                             store.DiffSaveHook(i)
+                            store.ApeDocDidSave()
                             console_log("saved (direct): " + .tabs[i].path)
                         } else {
                             .big_hint = "大文件：直写保存失败"
@@ -3758,6 +3797,7 @@ store EditorStore {
                         .tabs[i].dirty = false
                         // PLAN-017 T-02: 保存感知钩子（normal 臂同位）。
                         store.DiffSaveHook(i)
+                        store.ApeDocDidSave()
                         console_log("saved: " + .tabs[i].path)
                     }
                 }
@@ -3908,6 +3948,298 @@ store EditorStore {
         .QuitDiscard -> {
             console_log("quit: discard & exit")
             Process.exit(0)
+        }
+        // ---- PLAN-032: Wave VI Base B (process.task/v1) + Base D (language.lsp/v1) ----
+        .TaskCatalogRefresh -> {
+            let raw str = code_editor_ape_task_catalog()
+            if raw != "" {
+                let v = json.to_value(raw)
+                var list_t list = []
+                var raw_t = v.tasks ?? []
+                for t in raw_t {
+                    var pid str = t.plugin_id ?? ""
+                    var tid str = t.id ?? ""
+                    var ttitle str = t.title ?? tid
+                    var tcmd str = t.command ?? ""
+                    list_t.push({plugin_id: pid, id: tid, title: ttitle, command: tcmd})
+                }
+                let cnt int = list_t.len()
+                .task_catalog = list_t
+                .task_catalog_count = cnt
+                .task_err = v.err ?? ""
+            }
+        }
+        .TaskApplyPollJson(raw) -> {
+            if raw != "" {
+                let v = json.to_value(raw)
+                var rid str = v.run_id ?? ""
+                if rid != "" {
+                    .task_run_id = rid
+                }
+                .task_status = v.status ?? ""
+                let prev_seq int = .task_next_seq
+                .task_next_seq = v.next_seq ?? prev_seq
+                .task_err = v.err ?? ""
+                if raw.contains("\"exit_code\":") {
+                    if !raw.contains("\"exit_code\":null") {
+                        .task_exit_code = v.exit_code ?? -1
+                    }
+                }
+                var chunks = v.chunks ?? []
+                for c in chunks {
+                    var ct str = c.text ?? ""
+                    if ct != "" {
+                        .task_output = .task_output + ct
+                    }
+                }
+                if .task_status != "running" {
+                    var probs list = []
+                    var rprobs = v.problems ?? []
+                    for p in rprobs {
+                        var pp str = p.path ?? ""
+                        var pl int = p.line ?? 1
+                        var ps str = p.severity ?? "error"
+                        var pm str = p.message ?? ""
+                        var lbl str = pp + ":" + pl.str() + " [" + ps + "] " + pm
+                        probs.push({path: pp, line: pl, severity: ps, message: pm, label: lbl})
+                    }
+                    let pcnt int = probs.len()
+                    .task_problems = probs
+                    .task_problem_count = pcnt
+                }
+            }
+        }
+        .TaskRun -> {
+            .task_output = ""
+            .task_next_seq = 0
+            .task_exit_code = -1
+            .task_problems = []
+            .task_problem_count = 0
+            .task_err = ""
+            .task_panel_open = true
+            var ws str = .task_workspace
+            if ws == "" {
+                ws = .ws_dir
+            }
+            let raw str = code_editor_ape_task_run(.task_plugin_id, .task_id, .task_args_json, ws)
+            store.TaskApplyPollJson(raw)
+        }
+        .TaskPoll -> {
+            if .task_run_id != "" {
+                let raw str = code_editor_ape_task_poll(.task_run_id, .task_next_seq)
+                store.TaskApplyPollJson(raw)
+            }
+        }
+        .TaskTick -> {
+            if .task_status == "running" && .task_run_id != "" {
+                let raw str = code_editor_ape_task_poll(.task_run_id, .task_next_seq)
+                store.TaskApplyPollJson(raw)
+            }
+        }
+        .TaskCancel -> {
+            if .task_run_id != "" {
+                let cancel_raw str = code_editor_ape_task_cancel(.task_run_id)
+                let raw str = code_editor_ape_task_poll(.task_run_id, .task_next_seq)
+                store.TaskApplyPollJson(raw)
+            }
+        }
+        .TaskProblemJump -> {
+            var idx int = .task_jump_idx
+            if idx >= 0 && idx < .task_problems.len() {
+                let pr = .task_problems[idx]
+                var tp str = pr.path
+                tp = tp.replace("\\", "/")
+                var ws str = .task_workspace
+                if ws == "" {
+                    ws = .ws_dir
+                }
+                ws = ws.replace("\\", "/")
+                if !tp.contains(":") && !tp.starts_with("/") && ws != "" {
+                    if ws.ends_with("/") {
+                        tp = ws + tp
+                    } else {
+                        tp = ws + "/" + tp
+                    }
+                }
+                var tl int = pr.line
+                var line0 int = tl - 1
+                if line0 < 0 {
+                    line0 = 0
+                }
+                .active_tab_kind = "file"
+                .active_plugin_tab_id = ""
+                .diff_open = false
+                var found int = -1
+                var i int = 0
+                while i < .tabs.len() {
+                    if found < 0 {
+                        let fk str = .tabs[i].kind
+                        let tpath str = .tabs[i].path
+                        if fk == "file" && tpath.replace("\\", "/") == tp {
+                            found = i
+                        }
+                    }
+                    i = i + 1
+                }
+                if found >= 0 {
+                    store.TabActivate(found)
+                    code_editor_set_cursor(.active_key, line0, 0)
+                    store.SyncCursor(.active_key)
+                } else {
+                    if exists(tp).await {
+                        store.OpenPath(tp)
+                        .diff_edit_key = .active_key
+                        .diff_edit_pend = true
+                        .diff_edit_line = line0
+                    }
+                }
+            }
+        }
+        .TaskPanelToggle -> {
+            .task_panel_open = !.task_panel_open
+        }
+        .TaskPanelClose -> {
+            .task_panel_open = false
+        }
+        .LspRefreshSymbols -> {
+            if .tab >= 0 && .tab < .tabs.len() && .tabs[.tab].loaded {
+                let raw str = code_editor_ape_lsp_symbols(.tabs[.tab].key, .tabs[.tab].path)
+                if raw != "" {
+                    let v = json.to_value(raw)
+                    .lsp_outline_source = v.source ?? "none"
+                    .lsp_err = v.err ?? ""
+                    var outl = v.outline ?? []
+                    var sc int = 0
+                    for it in outl {
+                        sc = sc + 1
+                    }
+                    .lsp_symbol_count = sc
+                }
+                .outline_json = code_editor_ape_outline(.tabs[.tab].key)
+            } else {
+                .lsp_outline_source = "none"
+                .lsp_symbol_count = 0
+                .outline_json = "[]"
+            }
+        }
+        .LspNavigate -> {
+            if .tab >= 0 && .tab < .tabs.len() && .tabs[.tab].loaded {
+                let raw str = code_editor_ape_lsp_navigate(.tabs[.tab].key, .tabs[.tab].path, .lsp_nav_mode, .lsp_nav_line, .lsp_nav_col)
+                if raw != "" {
+                    let v = json.to_value(raw)
+                    .lsp_err = v.err ?? ""
+                    var locs = v.locations ?? []
+                    var ncnt int = 0
+                    var first_uri str = ""
+                    var tline0 int = 0
+                    var tcol0 int = 0
+                    for loc in locs {
+                        if ncnt == 0 {
+                            first_uri = loc.uri ?? ""
+                            tline0 = loc.range.start.line ?? 0
+                            tcol0 = loc.range.start.character ?? 0
+                        }
+                        ncnt = ncnt + 1
+                    }
+                    .lsp_nav_count = ncnt
+                    .lsp_nav_uri = first_uri
+                    if ncnt > 0 {
+                        .lsp_nav_target_line = tline0 + 1
+                        var tp str = first_uri
+                        if tp.starts_with("file:///") {
+                            tp = "" + tp.slice(8, tp.len())
+                        } else {
+                            if tp.starts_with("file://") {
+                                tp = "" + tp.slice(7, tp.len())
+                            }
+                        }
+                        tp = tp.replace("\\", "/")
+                        .active_tab_kind = "file"
+                        .active_plugin_tab_id = ""
+                        .diff_open = false
+                        var found int = -1
+                        var i int = 0
+                        while i < .tabs.len() {
+                            if found < 0 {
+                                let fk str = .tabs[i].kind
+                                let tpath str = .tabs[i].path
+                                if fk == "file" && tpath.replace("\\", "/") == tp {
+                                    found = i
+                                }
+                            }
+                            i = i + 1
+                        }
+                        if found >= 0 {
+                            store.TabActivate(found)
+                            code_editor_set_cursor(.active_key, tline0, tcol0)
+                            store.SyncCursor(.active_key)
+                        } else {
+                            if exists(tp).await {
+                                store.OpenPath(tp)
+                                .diff_edit_key = .active_key
+                                .diff_edit_pend = true
+                                .diff_edit_line = tline0
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .LspFormat -> {
+            if .tab >= 0 && .tab < .tabs.len() && .tabs[.tab].loaded {
+                let raw str = code_editor_ape_lsp_format(.tabs[.tab].key, .tabs[.tab].path, 4, true)
+                if raw != "" {
+                    let v = json.to_value(raw)
+                    .lsp_err = v.err ?? ""
+                    var edits = v.edits ?? []
+                    var ecnt int = 0
+                    for ed in edits {
+                        ecnt = ecnt + 1
+                    }
+                    .lsp_format_edits = ecnt
+                    if ecnt > 0 {
+                        var cur str = code_editor_text(.tabs[.tab].key)
+                        var ei int = ecnt - 1
+                        while ei >= 0 {
+                            let ed = edits[ei]
+                            var es int = ed.start ?? 0
+                            var ee int = ed.end ?? es
+                            var nt str = ed.new_text ?? ""
+                            if es >= 0 && ee >= es && ee <= cur.len() {
+                                cur = "" + cur.slice(0, es) + nt + cur.slice(ee, cur.len())
+                            }
+                            ei = ei - 1
+                        }
+                        code_editor_set_text(.tabs[.tab].key, cur)
+                        .tabs[.tab].dirty = true
+                    }
+                }
+            }
+        }
+        .ApeDocEmit(kind) -> {
+            if .tab >= 0 && .tab < .tabs.len() && .tabs[.tab].loaded {
+                let raw str = code_editor_ape_doc_event(.tabs[.tab].key, kind, .tabs[.tab].path)
+                if raw != "" {
+                    let v = json.to_value(raw)
+                    .ape_doc_last_kind = v.kind ?? kind
+                    .ape_doc_last_rev = v.revision ?? 0
+                    .ape_doc_lsp_notified = v.lsp_notified ?? false
+                    .ape_doc_stale_skipped = v.stale_skipped ?? false
+                    .ape_doc_debounced = v.debounced ?? false
+                    var dp = v.dispatched_plugins ?? []
+                    var dcnt int = 0
+                    for dp_item in dp {
+                        dcnt = dcnt + 1
+                    }
+                    .ape_doc_dispatched_count = dcnt
+                }
+            }
+        }
+        .ApeDocDidSave -> {
+            store.ApeDocEmit("did_save")
+        }
+        .ApeDocDidChange -> {
+            store.ApeDocEmit("did_change")
         }
     }
 }

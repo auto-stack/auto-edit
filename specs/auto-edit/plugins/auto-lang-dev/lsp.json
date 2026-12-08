@@ -1,0 +1,6 @@
+{
+  "id": "auto-lsp",
+  "language": "auto",
+  "command": "auto-lsp",
+  "args": []
+}

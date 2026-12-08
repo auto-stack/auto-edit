@@ -1,0 +1,34 @@
+[
+  {
+    "id": "auto.check",
+    "title": "Auto Check",
+    "command": "auto",
+    "args": ["check"],
+    "timeout_ms": 30000,
+    "problem_matcher": "auto"
+  },
+  {
+    "id": "auto.build",
+    "title": "Auto Build",
+    "command": "auto",
+    "args": ["build"],
+    "timeout_ms": 60000,
+    "problem_matcher": "auto"
+  },
+  {
+    "id": "auto.run",
+    "title": "Auto Run",
+    "command": "auto",
+    "args": ["run"],
+    "timeout_ms": 60000,
+    "problem_matcher": "auto"
+  },
+  {
+    "id": "auto.test",
+    "title": "Auto Test",
+    "command": "auto",
+    "args": ["test"],
+    "timeout_ms": 60000,
+    "problem_matcher": "auto"
+  }
+]

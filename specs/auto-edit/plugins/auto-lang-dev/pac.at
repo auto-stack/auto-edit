@@ -1,0 +1,13 @@
+{
+  schema: "ape.plugin/v2"
+  id: "autoedit.auto-lang-dev"
+  version: "1.0.0"
+  host: "autoedit"
+  permissions: ["process.task", "process.lsp"]
+  activation_events: ["on_did_save:.at", "on_did_change:auto"]
+  contributes: [
+    { id: "tasks", point: "process.task/v1", language: "auto", suffixes: [".at"], payload: "resource", file: "tasks.json" }
+    { id: "lsp", point: "language.lsp/v1", language: "auto", suffixes: [".at"], payload: "resource", file: "lsp.json" }
+    { id: "outline", point: "editor.outline/v1", language: "auto", suffixes: [".at"], payload: "resource", file: "outline.json" }
+  ]
+}
