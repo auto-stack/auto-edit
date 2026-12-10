@@ -62,9 +62,10 @@ pub fn file_size_impl(path str) str {
     return json.from_value({size: s})
 }
 
-/// 按文件宿主的写入结果返回成功信号。
+/// 受检文件宿主的写调用无返回值，由读回内容验证保存。
 pub fn write_all(path str, content str) bool {
-    return File.write_text(path, content) == 0
+    File.write_text(path, content)
+    return File.exists(path) && File.read_text(path) == content
 }
 
 /// 路径存在性（目录节点不命中 → TreeSelect 静默忽略语义保持）
