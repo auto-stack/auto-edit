@@ -1461,12 +1461,12 @@ store EditorStore {
                         }
                         if out != body {
                             // 全文重写走结构化 edit（start=0,end=字节全长——
-                            // VM str.len()=Rust s.len() 字节语义，T-00 勘定）：
+                            // 用 len_bytes() 与编辑器的 UTF-8 字节偏移一致）：
                             // 该路径不触 registry set_text 的 last_external
                             // guard——handler 侧 set_text 会被下轮绑定推送
                             // （content=t.src=""≠last_external）清场（装载
                             // 协议②同款防御面，实测教训）；delta drain-弃。
-                            code_editor_edit(.active_key, 0, body.len(), out)
+                            code_editor_edit(.active_key, 0, body.len_bytes(), out)
                             code_editor_delta(.active_key)
                         }
                         .tabs[.tab].eol = target
@@ -1676,7 +1676,7 @@ store EditorStore {
                             let out str = v.out ?? ""
                             let count int = v.count ?? 0
                             if count > 0 {
-                                code_editor_edit(.active_key, 0, body.len(), out)
+                                code_editor_edit(.active_key, 0, body.len_bytes(), out)
                                 code_editor_delta(.active_key)
                                 .tabs[.tab].dirty = true
                                 store.SyncCursor(.active_key)
