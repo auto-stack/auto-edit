@@ -61,7 +61,7 @@ pub fn file_size(path str) str {
     return fsys.file_size_impl(path)
 }
 
-/// 写文本文件（落盘后 exists 复核）
+/// 写文本文件（按实际写入状态返回）
 /// POST /api/write_text
 #[api(method = "POST", path = "/api/write_text")]
 pub fn write_text(path str, content str) bool {

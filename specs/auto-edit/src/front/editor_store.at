@@ -3817,12 +3817,16 @@ store EditorStore {
                                 out = out.replace("\r\n", "\n").replace("\r", "\n").replace("\n", "\r")
                             }
                         }
-                        write_text(.tabs[i].path, out).wait
-                        .tabs[i].dirty = false
-                        // PLAN-017 T-02: 保存感知钩子（normal 臂同位）。
-                        store.DiffSaveHook(i)
-                        store.ApeDocDidSave()
-                        console_log("saved: " + .tabs[i].path)
+                        let written bool = write_text(.tabs[i].path, out).wait
+                        if written {
+                            .tabs[i].dirty = false
+                            // PLAN-017 T-02: 保存感知钩子（normal 臂同位）。
+                            store.DiffSaveHook(i)
+                            store.ApeDocDidSave()
+                            console_log("saved: " + .tabs[i].path)
+                        } else {
+                            console_log("save failed: " + .tabs[i].path)
+                        }
                     }
                 }
             }

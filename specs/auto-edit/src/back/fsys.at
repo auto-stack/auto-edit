@@ -62,10 +62,9 @@ pub fn file_size_impl(path str) str {
     return json.from_value({size: s})
 }
 
-/// 写文本 + exists 复核（成功信号；对齐 TreeSelect 前置判存的 IO 惯例）
+/// 按文件宿主的写入结果返回成功信号。
 pub fn write_all(path str, content str) bool {
-    File.write_text(path, content)
-    return File.exists(path)
+    return File.write_text(path, content) == 0
 }
 
 /// 路径存在性（目录节点不命中 → TreeSelect 静默忽略语义保持）
