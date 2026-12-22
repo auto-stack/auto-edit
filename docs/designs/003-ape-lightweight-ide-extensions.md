@@ -1,8 +1,8 @@
 # 003 · AutoEdit × APE：轻量高性能工作台与“轻量版 VS Code”扩展蓝图
 
-> **日期**：2026-12-04 · **状态**：设计基线（候选方向，待选定优先级后立项）
+> **日期**：2026-12-22（2026-12-04 初版） · **状态**：设计基线（Wave VI 底座 A/B/C/D 已交付；下一阶段按 **APE Wave VII / `auto-parser` Phase 9** 推进）
 > **AutoEdit 锚点**：[北极星战略 v2](../strategy/002-north-star-v2.md) · [规范总览 00-overview](../specs/00-overview.md) · [架构总纲 01-architecture](../specs/01-architecture.md) · [Tree-sitter 高亮与大纲设计](001-treesitter-highlight-outline.md)
-> **APE 上游指针**：[Design 70 · APE](../../../auto-lang/docs/design/70-auto-plugin-engine.md) · [APE 交付路线图](../../../auto-lang/docs/design/strategy/ape-delivery-roadmap.md) · [APE 宿主规范](../../../auto-lang/docs/specs/ace-migration/ape-host.md) · [PLAN-1227 产品级最后一公里闭环](../../../auto-lang/docs/plans/archive/1227-ape-product-last-mile-e2e.md)
+> **APE 上游指针**：[Design 70 · APE](../../../auto-lang/docs/design/70-auto-plugin-engine.md) · [APE 交付路线图](../../../auto-lang/docs/design/strategy/ape-delivery-roadmap.md) · [APE 宿主规范](../../../auto-lang/docs/specs/ace-migration/ape-host.md) · [auto-parser Design 07（Wave VII / Phase 9）](../../../auto-parser/docs/design/07-ape-editor-cst-and-lightweight-language-intelligence.md) · [PLAN-1227 产品级最后一公里闭环](../../../auto-lang/docs/plans/archive/1227-ape-product-last-mile-e2e.md)
 > **兄弟宿主协同**：[AutoScape 扩展与 DevTools 设计](../../../auto-scape/docs/design/autoscape/extensions-and-devtools.md)（共享 `ui.editor_tab/v1` 主区原生页签抽象）
 
 ---
@@ -25,11 +25,10 @@
   - 同一份包在桌面端（原生 AV）与浏览器端（`auto-ape-wasm`）完全同构运行，无需重编 AutoEdit。
 - **演进要点**：为兼容 AutoEdit 大文件模式，需配合 APE Wave VI 的视口增量高亮（`editor.syntax/v2`）与代码折叠（`editor.folding/v1`）。
 
-### 2.2 基于 LSP + 语法回退的双轨 Outline 与符号导航插件
-- **现状复用**：APE 已交付 `language.lsp/v1`（白名单 `ManagedLspProcess`）、`editor.outline/v1` 与 AutoEdit 的 `tree_view.at` / `code_editor_ape_outline`（native `9924`）。
-- **双轨无缝降级**：
-  - **LSP 活跃时**：消费 `textDocument/documentSymbol` 拉取带嵌套层级与符号类型（Module / Struct / Impl / Fn / Field）的精确大纲树，并联动面包屑、`Ctrl+Shift+O` 快速跳转及 `definition` / `references`；
-  - **无 LSP / 冷启中 / 大文件模式**：自动降级到 `parsergen` ABC 语法大纲，保证“打开即有大纲、绝不空白”。
+### 2.2 基于 ParserGen Tier A 为主轨、LSP 按需选配的双轨 Outline 与符号导航
+- **架构裁定（2026-12-22，APE Wave VII）**：外部重型 LSP（`rust-analyzer` / `clangd` / `pyright`）常驻 CPU/内存开销过高，不作为默认主轨。AutoEdit 统一采用 **Tier 0 `editor.parser/v1`（`.apg` 增量 CST） → Tier 1 进程内 Tier A 轻量符号索引（默认主轨） → Tier 2 `language.lsp/v1`（显式按需重轨）** 三层优先级：
+  - **默认无外部进程（Tier 0 + Tier 1）**：通过 `.apepkg` 内嵌 `grammar.apg` 与 `symbols.at`（`SYM1`）直接提供真 CST 嵌套大纲、语法错误标红、跨文件声明跳转、引用查找与轻量签名 Hover；
+  - **显式开启外部 LSP（Tier 2）**：仅在需要深度静态类型求解/宏展开/外部格式化时按需拉起；冷启、未启、崩溃或撤权时自动无感退回 Tier 0/1，保证“打开即有大纲与导航、绝不空白、绝不拖慢编辑器”。
 
 ### 2.3 `auto-man` + ACE 编译器自举开发插件包（`auto-lang-dev.apepkg`）
 - **定位**：打开普通文本零加载；打开包含 `pac.at` 的工程（`on_workspace_contains: "pac.at"`）时自动激活，将 AutoEdit 变成 **Auto Studio Lite（用 AutoEdit 开发 Auto 自身）**。
@@ -71,10 +70,10 @@
 
 ---
 
-## 5. 推荐切入顺序（供下一步选型立项）
+## 5. 执行状态与 Wave VII 实施顺序（2026-12-22 更新）
 
-| 候选切入点 | 验证目标 | 依赖前置 | 产出直观度 |
-|---|---|---|---|
-| **选项 A · `auto-lang-dev` 自举开发包**（方向 1+2+3 最小闭环） | `process.task` + `editor.diagnostics/v1` + `.at` 高亮/大纲 + `auto check/run` 跳行，在 AutoEdit 内直接开发 Auto 工程 | 需先补轻量 `process.task` 与 Problems 面板联动 | 极高（自举闭环，直接用于日常开发） |
-| **选项 B · Beyond Compare 级结构化/规则 Diff 插件**（方向 4） | `ui.editor_tab/v1` + `diff.provider/v1` + `diff.filter/v1`（JSON/TOML 语义 Diff + 忽略规则） | 需主区插件页签与 Diff 扩展点 | 极高（直接放大 AutoEdit M3 Diff 差异化优势） |
-| **选项 C · `parsergen` 通用语言包体系**（方向 1） | Auto HIR + Schema 生成纯 ABC 语法/大纲包，验证桌面与浏览器同构与视口增量高亮 | 依赖 `ace` `syntax-grammar` 对接与 `editor.syntax/v2` | 高（长期语言生态底座） |
+Wave VI 底座 A/B/C/D 及 `PLAN-030`～`033`（Diff 扩展、`ui.editor_tab/v1` CSV Diff、`auto-lang-dev` 自举包、`syntax/v2 + folding + decoration`）已完成落地。下一阶段正式进入 **APE Wave VII / `auto-parser` Phase 9**（详设见 [auto-parser Design 07](../../../auto-parser/docs/design/07-ape-editor-cst-and-lightweight-language-intelligence.md)），按**先底座、后语言包**顺序推进：
+
+1. **Wave VII-A / Phase 9A**：落地 `editor.parser/v1`，让 AutoEdit（`auto-ui-runtime` CodeEditor）直接运行 `.apepkg` 内嵌 `grammar.apg` 增量 `ParserSession`（真 CST 高亮、折叠、注入、嵌套大纲与语法错误诊断）。
+2. **Wave VII-B / Phase 9B**：落地 Layer A 纯 CST `symbols.at`（`SYM1`）与进程内有界 `WorkspaceSymbolIndex`，接入既有 `code_editor_ape_lsp_symbols` / `navigate`（外部 LSP 降级为按需重轨）。
+3. **Wave VII-C / Phase 9C**：批量制作并实窗验收 **P0**（Python 3、C99/C11、Shell/Bash）与 **P1**（JS/TS、Lua、Go、Rust 轻量符号版）生产级 `.apepkg` 语言包矩阵，完成与外部 LSP 的内存/延迟对比门禁。
