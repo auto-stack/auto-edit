@@ -59,6 +59,9 @@ widget StatusBar {
                 if .store.sel > 0 {
                     text "Sel ${.store.sel}" { style: status_alt }
                 }
+                if .store.find_open && .store.find_status_text != "" {
+                    text .store.find_status_text { style: status_alt }
+                }
                 if .store.fold_hidden > 0 {
                     text "Fold ${.store.fold_hidden}" { style: status_alt }
                 }

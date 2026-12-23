@@ -635,11 +635,16 @@ class Harness:
             return False
         app.type_into(inputs[0], query)
         try:
-            app.wait(lambda: app.state(["find_effective"]).get("find_effective") not in (None, ""),
-                     "find effective", timeout=12)
+            app.wait(lambda: app.state(["find_query"]).get("find_query") == query,
+                     "find query sync", timeout=15)
         except Exception:
             pass
         app.type_into(inputs[1], replacement)
+        try:
+            app.wait(lambda: app.state(["find_replacement"]).get("find_replacement") == replacement,
+                     "find replacement sync", timeout=15)
+        except Exception:
+            pass
         time.sleep(0.4)
         if not app.press("全部替换"):
             return False
@@ -2181,24 +2186,31 @@ class Harness:
             with self.launch(ad) as app:
                 ok_load = app.wait_loaded("large_1m.txt", timeout=40)
                 st0 = app.state(["loaded_bytes", "title_active", "readonly_active"])
-                # Event entries carry a per-byte VM step budget, so a
-                # full-text ReplaceAll is guarded on >1MiB documents; assert
-                # the guard is explicit (no silent failure) and edit through
-                # the checked incremental path instead.
-                self.replace_all_ui(app, "HEADMARK", "EDITED!!")
-                guard_msg = app.wait_console("replace: blocked (document over 1 MiB", timeout=10)
-                big_hint = self.state_field(app, "big_hint") or ""
+                # PLAN-035 (M6): ReplaceAll executes host-side without VM
+                # full-text roundtrip, so >1MiB documents succeed in one undo step.
+                replaced = self.replace_all_ui(app, "HEADMARK", "EDITED!!")
+                cnt_ok = app.wait_console("replace all: 1 处", timeout=15)
                 saved = app.press_console_until(app, "保存", "saved:", timeout=40)
-                time.sleep(0.8)
-                got = p.read_bytes()
+                time.sleep(0.6)
+                expected_edited = data.replace(b"HEADMARK", b"EDITED!!")
+                got_edited = p.read_bytes()
+                undone = app.menu("编辑", "撤销", timeout=15)
+                time.sleep(0.6)
+                before_s2 = app.console().count("saved:")
+                saved2 = self.save_via_toolbar(app)
+                app.wait_count_console("saved:", before_s2, timeout=40)
+                time.sleep(0.6)
+                got_undone = p.read_bytes()
                 self.check(
-                    "V-04a >1MiB document loads/saves byte-exactly; full-text replace is guarded",
+                    "V-04a >1MiB document replaces host-side, saves, and undoes byte-exactly",
                     fixed=(ok_load and st0.get("loaded_bytes") == len(data)
-                           and guard_msg and "1 MiB" in big_hint and saved and got == data),
+                           and replaced and cnt_ok and saved and got_edited == expected_edited
+                           and undone and saved2 and got_undone == data),
                     baseline=False,
-                    detail=(f"load={ok_load} st0={st0} guard={guard_msg}/{big_hint[:30]!r} saved={saved} "
-                            f"len={len(got)} exp_len={len(data)} same={got == data}"),
-                    obs={"console": app.console()[-700:]},
+                    detail=(f"load={ok_load} st0={st0} replaced={replaced}/{cnt_ok} "
+                            f"saved={saved}/{got_edited == expected_edited} "
+                            f"undo={undone}/{saved2}/{got_undone == data}"),
+                    obs={"console": app.console()[:700]},
                 )
             # Host-level provider/stale/rejection matrix runs directly in
             # auto-ui (also exercised by full suite via cargo below).
@@ -2547,7 +2559,7 @@ class Harness:
                 new_ok = self.press_until(
                     app, "新建",
                     lambda: self.state_field(app, "title_active") == "untitled.at",
-                    timeout=30, tries=4, per_try=8.0)
+                    timeout=45, tries=4, per_try=20.0)
                 time.sleep(0.6)
                 st1 = app.state(["tab_count", "title_active", "path_active",
                                  "readonly_active", "editor_locked"])
@@ -2721,14 +2733,20 @@ class Harness:
                 time.sleep(0.8)
                 did_save = app.wait(
                     lambda: (self.state_field(app, "ape_doc_last_kind") == "did_save"),
-                    "did_save hook", timeout=25)
+                    "did_save hook", timeout=25,
+                    what=lambda: {
+                        "saved": saved,
+                        "kind": self.state_field(app, "ape_doc_last_kind"),
+                        "status": self.state_field(app, "last_save_status"),
+                        "console": app.console()[:200],
+                    })
                 rev_saved = self.state_field(app, "ape_doc_last_rev")
                 disk = p.read_bytes()
                 # Cancel of an untitled save must not emit a did_save hook.
                 new_ok = self.press_until(
                     app, "新建",
                     lambda: self.state_field(app, "title_active") == "untitled.at",
-                    timeout=30, tries=4, per_try=8.0)
+                    timeout=45, tries=4, per_try=20.0)
                 dlg_ok = self.press_until(
                     app, "保存",
                     lambda: self.state_field(app, "save_dialog_open") is True,

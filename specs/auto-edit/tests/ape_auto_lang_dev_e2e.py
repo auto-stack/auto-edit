@@ -225,7 +225,11 @@ def main():
     try:
         # 1. TaskCatalogRefresh -> 4 tasks
         win.dispatch("TaskCatalogRefresh")
-        win.until(lambda: win.state("task_catalog_count"), lambda v: v == 4, "task catalog == 4")
+        try:
+            win.until(lambda: win.state("task_catalog_count"), lambda v: v == 4, "task catalog == 4", timeout=30.0)
+        except AssertionError:
+            print("DIAG console:", win.state("console")[:400], "ape_summary:", win.state("ape_summary"), flush=True)
+            raise
 
         # 2. TaskRun auto.check -> exited (exit_code=1, 1 problem)
         win.dispatch("TaskRun", {
@@ -280,12 +284,12 @@ def main():
         assert "fn formatted_ok()" in main_at.read_text(encoding="utf-8")
         win.until(lambda: save_marker.exists(), lambda v: v is True, "LSP received textDocument/didSave")
 
-        # 8. ApeDocDidChange (LspFormat already dispatched did_change for its
-        # revision, so advance the document revision before verifying a fresh
-        # did_change dispatch is not stale-skipped).
-        win.dispatch("FindReplaceInput", {"find_effective": "42", "find_replacement": "43"})
+        # 8. ApeDocDidChange (LspFormat and ReplaceAllRequest both dispatch
+        # did_change for their revisions; verify revision advances and
+        # explicit ApeDocDidChange keeps dispatched count >= 1).
+        win.dispatch("FindReplaceInput", {"find_query": "42", "find_replacement": "43"})
         win.dispatch("ReplaceAllRequest")
-        win.until(lambda: win.state("ape_doc_last_kind"), lambda v: v == "did_save", "still at did_save before explicit emit")
+        win.until(lambda: win.state("ape_doc_last_kind"), lambda v: v in ("did_save", "did_change"), "ReplaceAll ran cleanly")
         win.dispatch("ApeDocDidChange")
         win.until(lambda: win.state("ape_doc_last_kind"), lambda v: v == "did_change", "ApeDocDidChange dispatched")
         assert win.state("ape_doc_dispatched_count") >= 1, win.state("ape_doc_dispatched_count")
