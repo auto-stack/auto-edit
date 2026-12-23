@@ -574,3 +574,8 @@ B 侧跳转（→B kb 激活+b1 光标读回——label 解析行号真值）。
 - **宿主原语与原生 `UiNode::Table` 渲染**：`editor_store.at` 接线 `code_editor_ape_tab_{open,event,close,view}`（`9943..=9946`），将插件响应 JSON 中的 `"view":` 改写为 `"vobj":` 规避 AutoUI `view` 关键字冲突；`app.at` 在 `active_tab_kind == "plugin_tab"` 时切换为主区插件页签视图，渲染工具条（仅看差异开关/刷新）与原生表格行，点击行经 `PluginTabRowClick` 跳转至原文件 `source_line`/`source_line_b` 且保留插件页签不销毁。
 - **第一方插件 `autoedit.diff-csv-table`**：位于 `specs/auto-edit/plugins/diff-csv-table/`（`ui.editor_tab/v1`，`payload: "source"`），使用 ACE 安全的字符串切片助手（`lcnt`/`lnth`/`ccnt`/`cnth`，避免 `List<Str>` 视图逃逸）实现 CSV/TSV 列对齐表格 Diff 与 `only_diff` 过滤；缺失行号输出 `"0"` 哨兵值，防止 `skip_serializing_if` 导致前端 `ObjectMissing` 陷阱。
 - **ACE 动态 JSON 守卫契约**：`DiffCompute`、`DiffNext`、`DiffPrev` 中对 APE 扩展字段（`active_provider`、`active_filter`、`important_adds`/`dels`、`unimportant_hunks`、`orig_lo`/`orig_ro`、`imp`、`h.important`）按 `.diff_ape_enabled` 门控；`v.ape_notice` 先经 `raw_env.contains("\"ape_notice\":{")` 确认非 `null` 对象后再读 `.degraded`/`.code`/`.message`（规避 `DynTypeMismatch`）；`file_size(.diff_a).await` 提到 `try/catch` 之外，仅在 `raw_fsz.contains("\"size\":")` 时解析 `.size`。
+
+## 保存通知归属与插件页写保护（PLAN-034 / M5，SD-05）
+
+- **按实际保存文档触发**：`DiffSaveHook(i)` 与 `ApeDocDidSaveFor(i)` 仅在受检保存 `status == "ok"` 后按实际保存的标签索引 `i`、路径与版本触发一次；取消、冲突、失败零通知，无关比较不刷新。
+- **插件页保护**：`kind == "plugin_tab"` 拒绝 `ActSave` 与文本写入（`EnsureDocOpen`/`SaveToPath` 门控），防止插件页被覆盖为空文本。

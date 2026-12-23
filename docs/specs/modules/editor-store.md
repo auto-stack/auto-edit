@@ -388,3 +388,10 @@ JSON 与 Python 本地包使用 `treesitter_query` 载荷绑定宿主内置 `jso
 
 - **`auto-lang-core` natives `9925`/`9926`**：新增 `code_editor_ape_state()` 与 `code_editor_ape_action(action_json)`，由 `auto-ui-runtime` 聚合已安装列表、待批增权、`ApeUiMountRegistry` 挂载的 `ui.panel/v1` 与 `<AUTO_APE_ROOT>/dev-sandbox/state.json` 只读状态，并分派 `refresh`/`sideload`/`approve`/`revoke`/`authorize`/`uninstall` 动作。
 - **`editor_store.at` + `app.at` 实窗 UI**：在左栏根视图呈现 `PLUGINS (APE)` 区块（已挂载 UI 面板卡片、待批权限提示与 `批准权限` 按钮、`[DEV]` 实时沙箱徽标与诊断、刷新/停用/启用切换），并经 `ape_last_mile.py` 在 Windows 原生桌面真窗完成端到端验收。
+
+## 统一激活、每文档元数据、草稿恢复与退出保护（PLAN-034 / M5，SD-02）
+
+- **统一激活与独立新建**：`OpenPath`、`TabActivate`、`RemoveAt`、`ActSwitchTab`、文件树、最近文件、搜索、Diff 与任务跳转共用 `ActivateAt(i)`（取消旧 `load_key`、确保 `EnsureDocOpen(i)` 并仅在 `state == "loading"` 时排队冻结身份装载）。`ActNew` 在任意标签数（含零标签）下始终创建独立、就绪、无路径空文档。`ActSwitchTab`（`Ctrl+D`）按标签数循环。
+- **每文档字节元数据**：每标签独立保存 `bom`（仅识别单个 U+FEFF）、`eol`（`lf`/`crlf`/`cr`/`mixed`）、`readonly`/`ro_reason`（含 `missing`/`encoding`/`io`）、`big`（`>= 52,428,800` 字节）及磁盘基线 `disk_*`；不再使用全局多字符 `bom_prefix`。
+- **草稿恢复与清理**：编辑后 2 个根 Tick（800 ms，最长约 1.6 s）经 `DraftTick`/`DraftFlushAll`/`DraftBackupAt` 写盘到 `AUTO_EDIT_STATE_DIR` 或 `%LOCALAPPDATA%/auto-edit-state`（`ws_<hash>/index.json` + `index.prev.json` + `docs/<doc_hash>/vN.dat`）；旧 `auto-edit-session.json` 保持可读且不嵌未保存正文。成功保存或显式放弃后清理对应版本。
+- **关闭与退出续行**：单页关闭与退出（`QuitSaveClose` / `QuitContinueFlow`）按 `doc_id` 顺序处理；失败、冲突、取消或无路径稿未选路径均阻止对应关闭/退出并聚焦该文档，不丢稿、不重复写已成功文件。完整不变量见 [document-safety.md](document-safety.md)。

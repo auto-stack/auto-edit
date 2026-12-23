@@ -23,3 +23,9 @@
   - 双轨大纲：`LspRefreshSymbols` 调用 `code_editor_ape_lsp_symbols`，记录 `lsp_outline_source`（`"lsp"` | `"syntax_fallback"` | `"none"`）与 `lsp_symbol_count`。
   - 跳转与格式化：`LspNavigate` 调用 `code_editor_ape_lsp_navigate`（支持同文件光标跳转与跨文件 `OpenPath` 跳转）；`LspFormat` 调用 `code_editor_ape_lsp_format` 逆序应用 `TextEdit` 并标脏。
   - 文档事件钩子：`WriteFidelity` 两保存臂成功后自动触发 `ApeDocDidSave`，`SrcChanged` 自动触发 `ApeDocDidChange`，经 `code_editor_ape_doc_event` 分发到 `on_did_save`/`on_did_change` 订阅插件与活跃 LSP 会话。
+
+## M5 字节区间格式化与事件归属修订（PLAN-034，SD-05）
+
+- `LspFormat` 改为通过 `code_editor_apply_edits` 提交 UTF-8 字节偏移批量编辑（绑定 `revision` 与 `source: "lsp_format"`），单步撤销，拒绝超界/重叠/拆分多字节字符/过期回复；分页大文件（`big`）与只读文档禁止全文格式化。
+- `LspFormat` 应用成功后自动更新脏态、触发 `DraftTick` 备份调度、标记 `DiffBufLiveMark(.tab)` 并派发 `store.ApeDocDidChange()`（使插件与 LSP 同步最新修订；后续同修订的重复 `did_change` 会按 `stale_skipped` 跳过）。
+- 保存成功通知改为 `ApeDocDidSaveFor(i)`，严格绑定实际保存的文档 `i`；取消、失败、冲突不派发。

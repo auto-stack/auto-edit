@@ -32,3 +32,9 @@ Vue 端直出 shadcn Menubar 树。item 支持 `title/icon/shortcut`、
 `checked`/`enabled` 表达式（实时求值）与 `onclick`；`menubar-separator`
 横向通栏。**空标签 `menubar {}` 保持 actions DSL 合成语义**（向后兼容），
 actions 块仍负责快捷键三源绑定。
+
+## 多页切换、另存为与条件异步 FileDialog（PLAN-034 / M5，SD-04）
+
+- **动作扩展**：`actions {}` 新增 `file.save-as` → `.ActSaveAs`（`enabled_if: ".store.tab_count > 0"`）；`ActSwitchTab`（`Ctrl+D`）改为按标签数循环（取代旧双页切换）。
+- **异步文件选择器**：`ActOpen`、`DiffOpen`（A/B 双实例）与无路径保存/另存为统一接入官方 `FileDialog`（`singleFile` / `saveFile`），处理 `accepted` / `cancelled` / `error` 与冻结文档身份 `(key, doc_id, gen)`；取消比较 B 不改动原 Diff 视图，取消保存不改动原路径/脏态并中止对应关闭或退出队列。
+- **条件挂载约束**：三个 `FileDialog` 实例必须分别由 `if .store.file_dialog_open`、`if .store.diff_b_dialog_open`、`if .store.save_dialog_open` 包裹，防止关闭态 `FileDialog` 的 50 ms 子定时器常驻空转并抢占根 800 ms `App.Tick`。

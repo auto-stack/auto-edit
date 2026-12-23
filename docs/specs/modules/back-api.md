@@ -193,3 +193,8 @@ PLAN-016**）
   tab.key（code_editor 族同形；registry storage_key 前缀 normalize
   上游对齐——T-00 探针 merged 臂实证）。front 消费面（面板/跳转/
   旁路）见 modules/diff-view.md 缓冲区比较节（SD-01 主册）。
+
+## 受检宿主保存边界与旧接口适用范围（PLAN-034 / M5，SD-03）
+
+- **文档读写与恢复副本**：编辑器正文装载、条件原子保存、磁盘基线探测、批量字节编辑与恢复草稿改走 `auto.widget.editor.*.v1` 受检宿主操作（`code_editor_document_{open,close,load,save,state}`、`disk_stamp`、`apply_edits`、`draft`），由 `auto-lang` `Rope::write_file_checked` 与 `auto-ui` `code_editor/core/m5.rs` 执行，支持 `CreateOnly`/`MustMatch(DiskStamp)`、分页源复核、同目录独占临时文件原子替换及 `needs_verify` 核验重试；完整协议见 [document-safety.md](document-safety.md)。
+- **旧接口兼容范围**：`back.api::write_text`、`code_editor_load_file` 与 `code_editor_save` 原样保留供既有非文档消费者兼容，应用编辑器文档保存路径不再绕行旧裸写。
