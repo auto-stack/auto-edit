@@ -1,12 +1,12 @@
 ---
 plan_id: PLAN-034
-status: reviewed
+status: archived
 feature_name: M5 文件与文档可靠性
 author: [Codex]
 created_at: 2026-12-21
 updated_at: 2026-12-23
 plan_revision: 1
-current_step: 11
+current_step: 12
 total_steps: 12
 supersedes_spec_components:
   - docs/specs/01-architecture.md
@@ -46,7 +46,7 @@ affects:
 
 ## 1. 目标
 
-1. 消除[评估 F-01～F-05](../strategy/003-readiness-assessment.md) 的清空、前缀污染、覆盖外部修改、拒写退出丢稿及文件选择失效。
+1. 消除[评估 F-01～F-05](../../strategy/003-readiness-assessment.md) 的清空、前缀污染、覆盖外部修改、拒写退出丢稿及文件选择失效。
 2. 同一窗口的同一文件只有一个可写文档。激活、切换、异步返回和缓存淘汰都不能换掉未保存正文。新建、打开、另存、单页关闭、保存并退出使用一致的判断。
 3. 通过独立的本地恢复副本保护已命名与未命名草稿。保证普通文件与分页文件的基本读写安全，验证中文输入、撤销及插件对同一份文档的修改。
 4. 以 Windows ACE/AV merged 为主验路径，守住 AV 和 ACE/A2R 的 merged、split 四种已有桌面组合。自动化检查最终文件与下次实际读取结果。
@@ -71,11 +71,11 @@ AutoLang `.at`、ACE/AV 与 ACE/A2R、AutoUI 原生编辑器和官方 FileDialog
 
 ### 来源与基线
 
-- 主路线为[路线图 M5](../strategy/004-m5-m9-roadmap.md)，依据[评估 §2–3](../strategy/003-readiness-assessment.md)、[战略 v2 §1.2、§2.2、§4.2–4.3](../strategy/002-north-star-v2.md)和[轻量扩展设计 §1](../designs/003-ape-lightweight-ide-extensions.md)。[A2R 设计 §3–5](../designs/005-ace-a2r-rs-route.md)描述早期阻塞，当前桌面兼容范围依照[已交付四组合](../../../auto-lang/docs/specs/ace-migration/m2-autoui.md#L1584)及[历史复审 AC-03](../../../auto-lang/docs/reviews/1324-m2-windows-app-acceptance-review.md#L86)。
+- 主路线为[路线图 M5](../../strategy/004-m5-m9-roadmap.md)，依据[评估 §2–3](../../strategy/003-readiness-assessment.md)、[战略 v2 §1.2、§2.2、§4.2–4.3](../../strategy/002-north-star-v2.md)和[轻量扩展设计 §1](../../designs/003-ape-lightweight-ide-extensions.md)。[A2R 设计 §3–5](../../designs/005-ace-a2r-rs-route.md)描述早期阻塞，当前桌面兼容范围依照[已交付四组合](../../../../auto-lang/docs/specs/ace-migration/m2-autoui.md#L1584)及[历史复审 AC-03](../../../../auto-lang/docs/reviews/1324-m2-windows-app-acceptance-review.md#L86)。
 - 主检出 `D:/autostack/auto-edit`，`main@16fed8dfe28982948ed910a2b2e8fd73cdbf5d8e`。立项核对 `auto-ui@9263a5d1f`、`auto-lang@054cf37e62`、`auto-man@f990b4c96`。评估时的语言仓 `42967c626f` 与立项时检查的文本、LSP、标量文件无差异。上述是源码定位，不能代替 work 的实际二进制身份。
-- [EditorStore 契约](../specs/modules/editor-store.md)要求文件页零全文镜像，恢复 N 个普通文件只装活动页，旧会话排除未命名正文。当前 [RemoveAt](../../specs/auto-edit/src/front/editor_store.at#L981) 绕过懒加载，[RunPendingLoad](../../specs/auto-edit/src/front/editor_store.at#L1217)混用挂起键和活动路径。[新建](../../specs/auto-edit/src/front/editor_store.at#L1109)重置原页，[Ctrl+D](../../specs/auto-edit/src/front/editor_store.at#L3886)保留双页算法。[退出循环](../../specs/auto-edit/src/front/editor_store.at#L3962)未消费失败。
-- [应用](../../specs/auto-edit/src/front/editor_store.at#L1370)的 BOM 捕获与 [substr](../../../auto-lang/stdlib/ace/asm/text.at#L200)计数单位冲突。[普通写入](../../specs/auto-edit/src/back/fsys.at#L66)靠读回判断，[受检文件宿主](../../../auto-ui/crates/auto-ui-runtime/src/ui/ace_widget_host.rs#L794)写失败仍返回 Unit，读取失败可能为空串。[分页写回](../../../auto-lang/crates/auto-text-core/src/rope.rs#L1378)仅核对当前树引用的[源长度和修改时间](../../../auto-lang/crates/auto-text-core/src/rope/file_backing.rs#L423)。源全部被替换或另存到既有目标时，不能据此确认目标安全。
-- 上游已登记 [D-984-05、D-984-06](../../../auto-lang/docs/plans/KNOWN-DEBT-AND-RISKS.md#L7894)。保留 [ACE 的缺省降级行为](../../../auto-ui/crates/auto-ui-runtime/src/ui/ace_source_prep.rs#L2617)对其他调用方的兼容。应用迁移到可交互选择器后，只能按上游实际关闭条件报告进展。
+- [EditorStore 契约](../../specs/modules/editor-store.md)要求文件页零全文镜像，恢复 N 个普通文件只装活动页，旧会话排除未命名正文。当前 [RemoveAt](../../../specs/auto-edit/src/front/editor_store.at#L981) 绕过懒加载，[RunPendingLoad](../../../specs/auto-edit/src/front/editor_store.at#L1217)混用挂起键和活动路径。[新建](../../../specs/auto-edit/src/front/editor_store.at#L1109)重置原页，[Ctrl+D](../../../specs/auto-edit/src/front/editor_store.at#L3886)保留双页算法。[退出循环](../../../specs/auto-edit/src/front/editor_store.at#L3962)未消费失败。
+- [应用](../../../specs/auto-edit/src/front/editor_store.at#L1370)的 BOM 捕获与 [substr](../../../../auto-lang/stdlib/ace/asm/text.at#L200)计数单位冲突。[普通写入](../../../specs/auto-edit/src/back/fsys.at#L66)靠读回判断，[受检文件宿主](../../../../auto-ui/crates/auto-ui-runtime/src/ui/ace_widget_host.rs#L794)写失败仍返回 Unit，读取失败可能为空串。[分页写回](../../../../auto-lang/crates/auto-text-core/src/rope.rs#L1378)仅核对当前树引用的[源长度和修改时间](../../../../auto-lang/crates/auto-text-core/src/rope/file_backing.rs#L423)。源全部被替换或另存到既有目标时，不能据此确认目标安全。
+- 上游已登记 [D-984-05、D-984-06](../../../../auto-lang/docs/plans/KNOWN-DEBT-AND-RISKS.md#L7894)。保留 [ACE 的缺省降级行为](../../../../auto-ui/crates/auto-ui-runtime/src/ui/ace_source_prep.rs#L2617)对其他调用方的兼容。应用迁移到可交互选择器后，只能按上游实际关闭条件报告进展。
 - 立项时只读执行 `check_full_read` 得到红灯，`editor_store.at:3808` 和 `:4229` 均被归为 `DiffCompute`，实际位于 `WriteFidelity` 与 `LspFormat`。后者确实全文回读。修正检测归属和真实读点，禁止把 `DiffCompute` 整体加白以消除告警。
 
 ### 授权、依赖与工作树
@@ -84,7 +84,7 @@ AutoLang `.at`、ACE/AV 与 ACE/A2R、AutoUI 原生编辑器和官方 FileDialog
 
 本仓无专用分配器。核对 `docs/plans/` 和 `archived/`，两个历史 033 按全名区分，取下一唯一编号 034。暂停的 PLAN-029 与 `.wt/edit-029/auto-edit@d83ebf5` 保持原状。M5 不续做提案 API，不复用其工作树。现有未跟踪文件与其他仓在途改动均不属于本计划。
 
-进入 work 时，计划簿记留在主检出。建议组目录 `D:/autostack/.wt/edit-034/`，应用树 `auto-edit`，分支 `codex/plan-034`。上游按各自主线和规则使用同组兄弟树或既有受控实现树，绑定实际提交和依赖，不复制源文件、不建目录链接。由上游负责的独立计划遵循各仓取号与交付流程，尤其遵守 [auto-lang 的 Spark 取号和工作树约定](../../../auto-lang/AGENTS.md#L27)。不占用两个上游的 034 号。核对 `pac.at` 的 bps、FileDialog 与 pagination，以及 Cargo 的相邻依赖。一个仓一份实现，复审沿用原树。上游若已有等价实现，复用并重验，记录来源。
+进入 work 时，计划簿记留在主检出。建议组目录 `D:/autostack/.wt/edit-034/`，应用树 `auto-edit`，分支 `codex/plan-034`。上游按各自主线和规则使用同组兄弟树或既有受控实现树，绑定实际提交和依赖，不复制源文件、不建目录链接。由上游负责的独立计划遵循各仓取号与交付流程，尤其遵守 [auto-lang 的 Spark 取号和工作树约定](../../../../auto-lang/AGENTS.md#L27)。不占用两个上游的 034 号。核对 `pac.at` 的 bps、FileDialog 与 pagination，以及 Cargo 的相邻依赖。一个仓一份实现，复审沿用原树。上游若已有等价实现，复用并重验，记录来源。
 
 ## 5. 详细设计
 
@@ -93,30 +93,30 @@ AutoLang `.at`、ACE/AV 与 ACE/A2R、AutoUI 原生编辑器和官方 FileDialog
 - 唯一身份为窗口会话、文档 ID 和代际。路径只是可变属性。对已存在的本地文件按系统文件身份或等价的规范路径去重，处理 Windows 分隔符、大小写规则和长路径前缀。首次另存成功才绑定新路径。另存到已由其他文档打开的目标时拒绝覆盖并提示切换。不同窗口独立持有正文，依靠磁盘冲突检查互相保护。
 - `OpenPath`、`TabActivate`、`RemoveAt`、`ActSwitchTab`、文件树、最近文件、外部打开、搜索、Diff 和任务跳转共用激活逻辑。Ctrl+D 保留切换用途，按标签数循环。Ctrl+N 始终创建独立、就绪、无路径的空文档，包括零标签状态。删除原 App 中清空旧 key 的操作。
 - 文件依次经历未装载、装载中、已就绪或装载失败。只读、文档种类和修改版本独立记录。装载请求冻结 ID、代际、路径和请求序号，晚到结果只投递到匹配文档。未就绪时禁止修改或覆盖，缺失文件不得伪装成新文件。合法空文档可以保存。插件页不接受文本写入。
-- [AutoUI 注册表](../../../auto-ui/crates/auto-ui-runtime/src/ui/code_editor/core/mod.rs#L2599)需区分活文档和空闲视图缓存。由显式打开与关闭持有、释放正文和历史，保存快照可以临时延长寿命。不得只放大 32 项上限。保持未托管消费者既有 LRU 和[缺键报错语义](../../../auto-ui/docs/specs/runtime/ace-package-widgets.md#L68)。关闭后释放历史、分页句柄和订阅，迟到输入不能落到复用键。
+- [AutoUI 注册表](../../../../auto-ui/crates/auto-ui-runtime/src/ui/code_editor/core/mod.rs#L2599)需区分活文档和空闲视图缓存。由显式打开与关闭持有、释放正文和历史，保存快照可以临时延长寿命。不得只放大 32 项上限。保持未托管消费者既有 LRU 和[缺键报错语义](../../../../auto-ui/docs/specs/runtime/ace-package-widgets.md#L68)。关闭后释放历史、分页句柄和订阅，迟到输入不能落到复用键。
 
 ### 5.2 文件入口与关窗
 
-采用 [FileDialog 事件契约](../../../auto-ui/docs/specs/ui/file-dialog.md#L39)及[受检包宿主](../../../auto-ui/crates/auto-ui-runtime/src/ui/ace_package_bridge/file_dialog_io.rs#L31)。`ActOpen`、`DiffOpen` 走 `singleFile`，未命名保存与新增“另存为”走 `saveFile`。将操作目的、原文档身份、比较步骤和关闭意图冻结到请求。校验 accepted 的 files 数组与目标，处理 cancelled、Escape、错误、重复返回及切页。取消第二次比较不改原视图。保留外部 open_with 和现有可控测试旁路，正式交互验收清除旁路。
+采用 [FileDialog 事件契约](../../../../auto-ui/docs/specs/ui/file-dialog.md#L39)及[受检包宿主](../../../../auto-ui/crates/auto-ui-runtime/src/ui/ace_package_bridge/file_dialog_io.rs#L31)。`ActOpen`、`DiffOpen` 走 `singleFile`，未命名保存与新增“另存为”走 `saveFile`。将操作目的、原文档身份、比较步骤和关闭意图冻结到请求。校验 accepted 的 files 数组与目标，处理 cancelled、Escape、错误、重复返回及切页。取消第二次比较不改原视图。保留外部 open_with 和现有可控测试旁路，正式交互验收清除旁路。
 
 单页关闭和退出共用保存、放弃、取消流程。按文档 ID 逐一处理，未命名稿先选路径。失败、冲突、取消、保存期间又有修改均阻止相应关闭，聚焦未完成文档。先前成功文件不回滚也不重复通知。全部待处理文档已成功或用户明确放弃，且会话状态已经安全处理，才允许退出。窗口 X、菜单和快捷键遵循同一规则。
 
 ### 5.3 受检保存与字节保真
 
-以下为拟议契约，具体符号由 T-02 核定。优先复用已存在的能力。确有缺口时，添加带版本的受检操作，以小型请求和结果传递文档标识、预期版本、目标路径、预期磁盘状态、输出元数据与请求号。保持 [AV 调用预算](../../../auto-lang/crates/av-core/src/widget_host.rs#L18)，不经字符串接口搬运整份正文。核对 [操作目录](../../../auto-lang/crates/core/src/source/widget_host_ops.rs)、AV 分派、[A2R 共享桥](../../../auto-ui/crates/auto-ui-runtime/src/ui/ace_a2r_guest/widget.rs#L50)及 [UiWidgetHostProvider](../../../auto-ui/crates/auto-ui-runtime/src/ui/ace_widget_host.rs#L427)。缺能力、未知键、陈旧版本和协议错误均要明确失败，禁止退回旧裸写。
+以下为拟议契约，具体符号由 T-02 核定。优先复用已存在的能力。确有缺口时，添加带版本的受检操作，以小型请求和结果传递文档标识、预期版本、目标路径、预期磁盘状态、输出元数据与请求号。保持 [AV 调用预算](../../../../auto-lang/crates/av-core/src/widget_host.rs#L18)，不经字符串接口搬运整份正文。核对 [操作目录](../../../../auto-lang/crates/core/src/source/widget_host_ops.rs)、AV 分派、[A2R 共享桥](../../../../auto-ui/crates/auto-ui-runtime/src/ui/ace_a2r_guest/widget.rs#L50)及 [UiWidgetHostProvider](../../../../auto-ui/crates/auto-ui-runtime/src/ui/ace_widget_host.rs#L427)。缺能力、未知键、陈旧版本和协议错误均要明确失败，禁止退回旧裸写。
 
 1. **取基线。** 装载成功时保存与所读字节一致的文件身份和版本。原路径保存核对打开或上次成功后的版本。另存要区分“预期不存在”与“明确确认覆盖的那一版”，FileDialog 的 accepted 只有路径。覆盖确认必须绑定确认前取得的目标版本。若选择器未提供该版本，应用展示明确目标并对冻结版本再次请求确认。确认后若再变化需重问。分页源与目标分别检查。源已变且快照无法自足时停止写出，保留可恢复编辑，提示用户，禁止拼接新旧两版。
-2. **决定输出。** 每文档只记 BOM 布尔值，识别一个 U+FEFF 对应三个 UTF-8 字节。由宿主依据文档元数据在字节流开头恢复一次，正文第二个 U+FEFF 必须保留。遵守[分页 Rope 字节契约](../../../auto-lang/docs/specs/auto-lang/ui/design/paged-rope.md#L41)。不改全局 substr、旧裸写和 Rope 的字节含义。应用从 52,428,800 字节起启用大文件保护。当前宿主在严格大于该值时才启用分页，恰好等于阈值也必须走有保护的写入。未改动文件逐字节一致。除非用户明确转换行尾或增删换行，保留原单一行尾、末尾换行状态和未改区域。混合行尾无法保持时须显式确认转换或安全停止，不能依据前 64 KiB 样本静默全局改写。非法 UTF-8 拦截保存。
+2. **决定输出。** 每文档只记 BOM 布尔值，识别一个 U+FEFF 对应三个 UTF-8 字节。由宿主依据文档元数据在字节流开头恢复一次，正文第二个 U+FEFF 必须保留。遵守[分页 Rope 字节契约](../../../../auto-lang/docs/specs/auto-lang/ui/design/paged-rope.md#L41)。不改全局 substr、旧裸写和 Rope 的字节含义。应用从 52,428,800 字节起启用大文件保护。当前宿主在严格大于该值时才启用分页，恰好等于阈值也必须走有保护的写入。未改动文件逐字节一致。除非用户明确转换行尾或增删换行，保留原单一行尾、末尾换行状态和未改区域。混合行尾无法保持时须显式确认转换或安全停止，不能依据前 64 KiB 样本静默全局改写。非法 UTF-8 拦截保存。
 3. **发布。** 在目标同目录独占创建唯一临时文件，按块写完并同步，替换前复核目标和分页源。预期不存在时禁止覆盖竞态新建文件。存在目标用同卷原子替换，尊重 Windows 只读和共享限制。冲突给出取消、另存、比较或确认重载的安全路径。区分发布前失败、已发布、发布结果不确定，后者先核验再重试。清理本操作的临时文件，清理失败报告位置。原子替换本身不提供跨进程版本比较，T-02 要说明系统能保证的并发边界。
 4. **确认。** 结果要能区分成功、拒绝、冲突、取消、I/O 错误和待核验。只有成功才更新路径、磁盘版本和保存点，刷新分页来源以支持再次保存。保存期间若继续编辑，旧版本写入成功仍保留新版本的脏标记。按实际文档和已保存版本触发一次 `DiffSaveHook` 与适用的 APE didSave。无关页不重比，失败与取消不发成功通知。不得把活动页内容当成另一页保存结果。
 
 ### 5.4 草稿、恢复与输入
 
-旧 `auto-edit-session.json` 保持可读，保留工作区匹配、最近文件、活动位置和普通文件懒装载。增加版本化恢复记录，使用当前用户独立状态目录，按工作区、会话、文档和版本隔离。原文件不作自动备份写入目标。草稿内容先持久化，再原子更新索引，保留上一份可用版本至新记录确认。可复用 [state_file::atomic_write](../../../auto-lang/crates/auto-host-runtime/src/state_file.rs#L71) 写小型元数据。未保存正文不写日志、不嵌入旧会话 JSON。
+旧 `auto-edit-session.json` 保持可读，保留工作区匹配、最近文件、活动位置和普通文件懒装载。增加版本化恢复记录，使用当前用户独立状态目录，按工作区、会话、文档和版本隔离。原文件不作自动备份写入目标。草稿内容先持久化，再原子更新索引，保留上一份可用版本至新记录确认。可复用 [state_file::atomic_write](../../../../auto-lang/crates/auto-host-runtime/src/state_file.rs#L71) 写小型元数据。未保存正文不写日志、不嵌入旧会话 JSON。
 
 普通稿与未命名稿记入可恢复副本，分页稿采用分块备份，或基于持久不可变副本的增量。确认时须已能独立重建，即使之后原件被删除或替换。只记录原路径和校验值不满足要求。不得将全文拉回 VM。编辑后合并触发备份，持续输入也有最长等待时间，切页和退出前处理待写记录。T-02 固定可测时限和失败提示。只承诺恢复最近一次已确认的备份。重启恢复为脏文档，磁盘已变时保留分歧，不能自动覆盖。损坏、缺空间或无 APPDATA 时明确告警，不伪报成功。只清除已成功保存的对应版本或用户明确放弃的版本。防止旧记录在下次启动复活。
 
-核对 [IME 事件](../../../auto-ui/crates/auto-ui-runtime/src/ui/code_editor/iced/widget.rs#L387)和 [编辑内核](../../../auto-ui/crates/auto-ui-runtime/src/ui/code_editor/core/mod.rs#L1701)。预编辑和取消不改正文，提交替换选区只形成一次可撤销修改，切页不能将文字提交到其他文档。现有 `LspFormat` 使用 [LSP 输出字节区间](../../../auto-lang/crates/auto-ape/src/lsp.rs#L767)，复用[批量应用](../../../auto-ui/crates/auto-ui-runtime/src/ui/code_editor/core/ape.rs#L499)的版本、权限和边界检查，普通页单步撤销，拒绝超界、重叠、拆分多字节字符及陈旧回复。现有[开发包](../../specs/auto-edit/plugins/auto-lang-dev/pac.at#L6)仅有 process.task 和 process.lsp。用户请求的格式化由宿主校验服务权限和请求归属后应用，复用底层编辑验证与撤销分组。插件主动编辑仍需 editor.edit，禁止伪造授权。分页文档不启动全文格式化。
+核对 [IME 事件](../../../../auto-ui/crates/auto-ui-runtime/src/ui/code_editor/iced/widget.rs#L387)和 [编辑内核](../../../../auto-ui/crates/auto-ui-runtime/src/ui/code_editor/core/mod.rs#L1701)。预编辑和取消不改正文，提交替换选区只形成一次可撤销修改，切页不能将文字提交到其他文档。现有 `LspFormat` 使用 [LSP 输出字节区间](../../../../auto-lang/crates/auto-ape/src/lsp.rs#L767)，复用[批量应用](../../../../auto-ui/crates/auto-ui-runtime/src/ui/code_editor/core/ape.rs#L499)的版本、权限和边界检查，普通页单步撤销，拒绝超界、重叠、拆分多字节字符及陈旧回复。现有[开发包](../../../specs/auto-edit/plugins/auto-lang-dev/pac.at#L6)仅有 process.task 和 process.lsp。用户请求的格式化由宿主校验服务权限和请求归属后应用，复用底层编辑验证与撤销分组。插件主动编辑仍需 editor.edit，禁止伪造授权。分页文档不启动全文格式化。
 
 ### 规范增量
 
@@ -188,7 +188,7 @@ cargo nextest run --locked -p auto-ui-runtime --lib --features ace-bridge,ape-av
 cargo build --locked -p auto-ui-tools --bin auto-ui-tool --features ape-av
 ```
 
-在 auto-lang 实现树根，work 和 review 做定向验证及受影响完整固定组。文本改动用 `cargo t auto-text-core`，受检目录、AV 和 A2R 改动用 `cargo t ace-source ace-av ace-a2x`。若改到状态文件或插件包，分别加入 `auto-host-runtime`、`auto-ape`。用 `cargo t --list` 和 [test-groups.toml](../../../auto-lang/scripts/test-groups.toml)复核。重点扩展 `rope/file_backing.rs` 的保存族、`crates/core/tests/cases/plan120_widget_host.rs`、`crates/av/tests/cases/plan120_widget_host.rs` 与 `crates/a2x-rust/tests/plan1074_event_module.rs`。上游 merge 负责冻结并运行实际影响组并集。周期全批按该仓 `.last-batch-regression.json` 独立判断是否到期。
+在 auto-lang 实现树根，work 和 review 做定向验证及受影响完整固定组。文本改动用 `cargo t auto-text-core`，受检目录、AV 和 A2R 改动用 `cargo t ace-source ace-av ace-a2x`。若改到状态文件或插件包，分别加入 `auto-host-runtime`、`auto-ape`。用 `cargo t --list` 和 [test-groups.toml](../../../../auto-lang/scripts/test-groups.toml)复核。重点扩展 `rope/file_backing.rs` 的保存族、`crates/core/tests/cases/plan120_widget_host.rs`、`crates/av/tests/cases/plan120_widget_host.rs` 与 `crates/a2x-rust/tests/plan1074_event_module.rs`。上游 merge 负责冻结并运行实际影响组并集。周期全批按该仓 `.last-batch-regression.json` 独立判断是否到期。
 
 ## 7. 验收标准
 
@@ -206,11 +206,11 @@ cargo build --locked -p auto-ui-tools --bin auto-ui-tool --features ape-av
 | AC-08 | work | 中文输入和格式化按正确范围生效并可撤销，非活动页和插件通知归属正确 | V-10、V-12、V-13、APE 3/3 | 已达成（work；人工 Windows IME 边界见 §10） |
 | AC-09 | work | 四种桌面组合实测，受影响组和应用回归通过，修复检查器归属并证明其仍能捕获违规 | V-14、V-15、§6.2 记录、四格核心 6/6 | 已达成（work） |
 | AC-10 | review | 独立复核 AC-01～AC-09、SD-01～SD-05、兼容性与所有失败分支，无未解决的范围内缺口 | 绑定实现提交、依赖、用例和结论的 §9 记录 | 已达成（review） |
-| AC-11 | merge | 核对已交付依赖及最终主线，落规范和路线图、归档、核实引用和清理 | 三仓实际提交、受影响组并集、归档文件和工作树清单 | 待合入 |
+| AC-11 | merge | 核对已交付依赖及最终主线，落规范和路线图、归档、核实引用和清理 | 三仓实际提交、受影响组并集、归档文件和工作树清单 | 已达成（merge） |
 
 ## 8. 执行步骤
 
-共 12 步，当前 11 步完成（T-01～T-10 work、T-11 review 均已通过）；待执行 T-12 合入、规范落册与归档清理。T-01 可直接从 §4 基线起步。T-03 的应用止损和 T-04 的上游写入能力可在约定接口后并行。共享 `editor_store.at` 的工作串行集成。在可用的项目任务跟踪器中按本节 T 编号、依赖、责任仓和 AC 登记，进度以本共享计划为准。
+共 12 步，全部完成（T-01～T-12，已合入并归档）。T-01 可直接从 §4 基线起步。T-03 的应用止损和 T-04 的上游写入能力可在约定接口后并行。共享 `editor_store.at` 的工作串行集成。在可用的项目任务跟踪器中按本节 T 编号、依赖、责任仓和 AC 登记，进度以本共享计划为准。
 
 - [x] T-01 · work · auto-edit · 无依赖。确认分支、实现树、依赖及工具链指纹。新增 `specs/auto-edit/tests/m5_document_safety.py`，复用 `desktop_mcp.py` 和现有字节夹具，固定复现 F-01～F-05 和合法空文件对照。V-01，AC-01。
 - [x] T-02 · work · 三仓 · 依赖 T-01。按 §10 做最小可运行探针，确认 `WidgetHostProvider`、FileDialog、用户状态目录、权限、正文持有和写回边界。记录仓库、接口、测试组、可复用实现和待补能力。V-04、V-07、V-09、V-11，AC-01。
@@ -223,7 +223,7 @@ cargo build --locked -p auto-ui-tools --bin auto-ui-tool --features ape-av
 - [x] T-09 · work · 三仓联调 · 依赖 T-05、T-08。验证并修复 IME 和 `LspFormat` 字节批量编辑。修正 `desktop_mcp.py` 入口和旧断言、`tools/bench/bench.py` 的 `_scan_store_handlers` 及其自检。完成 §6.2 基础回归与 APE、Diff 测试。V-12、V-13、V-15，AC-08、AC-09。
 - [x] T-10 · work · 三仓联验 · 依赖 T-09。固定实际提交，执行 V-01～V-15 与四格核心回归，按 AC-01～AC-09 记录预期、实测、证据、残留和 SD 增量。无范围内未解项才转 `execution_done`。
 - [x] T-11 · review · 独立复审 · 依赖 T-10。冻结实现写入，核查同一实现树、三仓提交和依赖。复跑关键反例及同类变体、检查证据覆盖和 SD，记录退回项或 `reviewed`。AC-10。
-- [ ] T-12 · merge · 交付 · 依赖 T-11。按上游依赖顺序核对实际合入身份和回归结果。合入应用，落 SD，更新 M5 进度，移入 `docs/plans/archived/` 并重定位相对链接，核查归档计数、主线状态和受控清理后记完成。AC-11。
+- [x] T-12 · merge · 交付 · 依赖 T-11。按上游依赖顺序核对实际合入身份和回归结果。合入应用，落 SD，更新 M5 进度，移入 `docs/plans/archived/` 并重定位相对链接，核查归档计数、主线状态和受控清理后记完成。AC-11。
 
 ## 9. 复审记录
 
@@ -288,6 +288,16 @@ cargo build --locked -p auto-ui-tools --bin auto-ui-tool --features ape-av
 - **代码与工作树核查**：三仓实现树 `D:\autostack\.wt\edit-034\{auto-lang,auto-ui,auto-edit}` 仅含 PLAN-034 范围变更；与主检出 `auto-lang`/`auto-ui` 的未提交脏文件零重叠（`overlap=0`）。`git diff` 扫描三仓新增代码零 `println!`/`eprintln!`/`dbg!`/`TODO`/`FIXME`/`HACK`、前端零裸 `File.*`/`fs.*`/`Env.get`。
 - **兼容性与白名单**：`auto-lang` 保留旧 `Rope` API 并新增 `write_file_checked`；`auto-ui` 保留 `code_editor_load_file`/`code_editor_save` 与未托管 `CODE_EDITOR_LRU_CAP = 32` 淘汰语义；`auto-edit` 保留旧 `auto-edit-session.json` 读取与懒加载语义；`check_full_read` 白名单未扩大，红证自检 4/4 拦截有效。
 - **验收与规范核对**：AC-01～AC-09 均已由上述绑定提交与隔离二进制证据达成；`SD-01～SD-05` 覆盖与实现一致，准许进入 T-12（上游合入 → 落规范 → 合入应用 → 归档与清理）。
+
+### merge 期交付记录（2026-12-23，T-12；status: archived）
+
+- **三仓实际合入提交（`--no-ff`，未推送）**：
+  - `auto-lang` `master`：`d1f1e3f7e5`（rebase 单提交 `a2dbdf9fb5` 至 `master@1f018a5912`；与主检出 15 处脏文件零重叠）。隔离 target 复验：`auto-text-core --lib` 72/72（3 ignored）、`ace-core conformance plan120` 22/22、`ace-av conformance plan120` 9/9、`ace-a2x-rust plan1074_event_module` 8/8（4 ignored）。
+  - `auto-ui` `master`：`f9864dc40`（rebase `83c7a2b08` 至 `master@22d5f4143`，解决 `code_editor/core/mod.rs` 1 行相邻 `mod` 声明冲突，保留 `ape_parser` 与 `m5`；与主检出 6 处脏文件零重叠）。隔离 target 复验：`code_editor::core::` + `p120_` + `m5_` 93/93 PASS（92/93 首轮 + `plan1435` Python 解析基准空闲 CPU 复跑 7.40s PASS）；重编 `auto-ui-tool.exe` sha256 前 16 位 `e100630572d2fbe8`。
+  - `auto-edit` `main`：`0c434a0`（合入 `codex/plan-034@ad2c6d0`，含 SD-01～SD-05）。
+- **规范落册（SD-01～SD-05）**：新增 `docs/specs/modules/document-safety.md`；已更新 `docs/specs/01-architecture.md`、`docs/specs/modules/{editor-store,back-api,actions-dsl,diff-view,ape-auto-lang-dev}.md`。
+- **归档与路线图**：移入 `docs/plans/archived/034-m5-document-safety.md` 并重定位全部相对链接；更新 `docs/strategy/004-m5-m9-roadmap.md` M5 状态与归档链接。`docs/strategy/003-readiness-assessment.md`、`029`、`035` 保持原状。
+- **工作树清理**：经 `pwsh -NoProfile -File D:/autostack/wt-guard.ps1` 核验后移除 `D:/autostack/.wt/edit-034/{auto-edit,auto-ui,auto-lang,auto-parser}` 并删除已合入本地分支 `codex/plan-034`、`codex/edit-034-auto-ui`、`codex/edit-034-auto-lang`。
 
 ## 10. 待澄清事项
 
