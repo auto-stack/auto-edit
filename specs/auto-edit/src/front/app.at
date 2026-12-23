@@ -30,6 +30,11 @@ widget App {
     // PLAN-618 T-06: tree 四件组件拷贝分发(package use 必须在 widget 内,
     // 顶层 parse 报 LBrace 错——027 T-03 同款结论)。
     use { package: official from "./components" }
+    // PLAN-034: official asynchronous FileDialog (open / save / compare).
+    use { package: file_dialog from "../../../../../auto-ui/packages/file-dialog" }
+    // PLAN-034: explicit entry timer interval (checked package timer detection
+    // reads the entry component's own fields).
+    model { var interval int = 800 }
     // ---- Plan 451: actions 声明块（原 auto-edit.at，DSL 化）----
     // 三源绑定：shortcut（键盘回退层，DSL onkeydown 之下）、menubar/toolbar
     // （view 中占位标签的配置合成）、MCP 自动化同源。enabled_if/checked_if
@@ -40,6 +45,8 @@ widget App {
         action (id: "file.new",        handler: .ActNew,        title: "新建",   icon: "file-plus",   shortcut: "Ctrl+N")
         action (id: "file.open",       handler: .ActOpen,       title: "打开…",  icon: "folder-open", shortcut: "Ctrl+O")
         action (id: "file.save",       handler: .ActSave,       title: "保存",   icon: "save",        shortcut: "Ctrl+S",
+                enabled_if: ".store.tab_count > 0")
+        action (id: "file.save-as",    handler: .ActSaveAs,     title: "另存为…", icon: "save",
                 enabled_if: ".store.tab_count > 0")
         action (id: "file.quit",       handler: .ActQuit,       title: "退出",   shortcut: "Alt+F4")
         action (id: "edit.undo",       handler: .ActUndo,       title: "撤销",   icon: "undo-2",      shortcut: "Ctrl+Z",
@@ -112,6 +119,7 @@ widget App {
                             menubar-item (title: "新建", icon: "file-plus", shortcut: "Ctrl+N") { onclick: .ActNew }
                             menubar-item (title: "打开…", icon: "folder-open", shortcut: "Ctrl+O") { onclick: .ActOpen }
                             menubar-item (title: "保存", icon: "save", shortcut: "Ctrl+S", enabled: .store.tab_count > 0) { onclick: .ActSave }
+                            menubar-item (title: "另存为…", icon: "save", enabled: .store.tab_count > 0) { onclick: .ActSaveAs }
                             menubar-separator
                             menubar-item (title: "退出", icon: "log-out", shortcut: "Alt+F4") { onclick: .ActQuit }
                         }
@@ -814,7 +822,7 @@ widget App {
                                 // false（T-00① 勘定现状恒 false=零动作注记，
                                 // 绑定防内核默认漂移；builder 默认 view.rs
                                 // :1921）。
-                                code_editor (key: t.key, lang: .store.lang_active, wrap: false, style: "flex-1 w-full") {
+                                code_editor (key: t.key, lang: .store.lang_active, wrap: false, readonly: .store.editor_locked, style: "flex-1 w-full") {
                                     content: t.src
                                     // PLAN-009 T-02: 查找高亮接线（Ident 绑定，
                                     // T-00① 正案；live diff + 非空首跳）。
@@ -924,6 +932,7 @@ widget App {
                     }
                     alert-dialog-footer {
                         alert-dialog-cancel "取消" { onclick: .ConfirmCancel }
+                        alert-dialog-action "保存" { onclick: .ConfirmSaveClose }
                         alert-dialog-action "直接关闭" { onclick: .ConfirmClose }
                     }
                 }
@@ -974,6 +983,48 @@ widget App {
                 }
             }
 
+            // PLAN-034: overwrite confirmation bound to a frozen target stamp.
+            alert-dialog (open: .store.overwrite_confirm_open) {
+                alert-dialog-content {
+                    alert-dialog-header {
+                        alert-dialog-title "确认覆盖"
+                        alert-dialog-description .store.overwrite_confirm_text
+                    }
+                    alert-dialog-footer {
+                        alert-dialog-cancel "取消" { onclick: .OverwriteConfirmCancel }
+                        alert-dialog-action "覆盖" { onclick: .OverwriteConfirmGo }
+                    }
+                }
+            }
+
+            // PLAN-034: save conflict prompt (cancel / save-as / reload disk).
+            alert-dialog (open: .store.conflict_open) {
+                alert-dialog-content {
+                    alert-dialog-header {
+                        alert-dialog-title "保存冲突"
+                        alert-dialog-description .store.conflict_text
+                    }
+                    alert-dialog-footer {
+                        alert-dialog-cancel "取消" { onclick: .ConflictCancel }
+                        alert-dialog-action "另存为…" { onclick: .ConflictSaveAs }
+                        alert-dialog-action "重新载入磁盘" { onclick: .ConflictReload }
+                    }
+                }
+            }
+
+            // PLAN-034: official FileDialog instances. Conditionally mounted
+            // only while open so closed dialogs do not run their 50ms child
+            // timer and starve root Tick / UI recomposition.
+            if .store.file_dialog_open {
+                FileDialog (open: .store.file_dialog_open, title: .store.file_dialog_title, selectionMode: "singleFile", acceptLabel: "打开", initialDirectory: .store.ws_dir, onaccepted: .OpenAccepted($event), oncancelled: .OpenCancelled, onerror: .OpenError($event)) {}
+            }
+            if .store.diff_b_dialog_open {
+                FileDialog (open: .store.diff_b_dialog_open, title: "选择比较文件 B", selectionMode: "singleFile", acceptLabel: "打开", initialDirectory: .store.ws_dir, onaccepted: .DiffBAccepted($event), oncancelled: .DiffBCancelled, onerror: .DiffBError($event)) {}
+            }
+            if .store.save_dialog_open {
+                FileDialog (open: .store.save_dialog_open, title: .store.save_dialog_title, selectionMode: "saveFile", acceptLabel: "保存", defaultFileName: .store.save_dialog_default, defaultExtension: "", initialDirectory: .store.ws_dir, onaccepted: .SaveAccepted($event), oncancelled: .SaveCancelled, onerror: .SaveError($event)) {}
+            }
+
             StatusBar()
         }
     }
@@ -1006,6 +1057,8 @@ widget App {
             store.FrameProbeTick()
             // PLAN-032: 异步 task 轮询。
             store.TaskTick()
+            // PLAN-034: debounced recovery draft backup.
+            store.DraftTick()
         }
         .TabActivate(i) -> { store.TabActivate(i) }
         .SrcChanged(i) -> { store.SrcChanged(i) }
@@ -1018,14 +1071,25 @@ widget App {
         // 坏字节码」已在 1836 工具链证伪（PLAN-007 T-00 探针直调无 panic；
         // store 侧 RunPendingLoad 现役调用 edit/set_text/delta）。此处的
         // set_text 保留为 ActNew 清空编辑器的根侧原位（行为不变）。
-        .ActNew -> {
-            store.ActNew()
-            if .store.tab_count > 0 {
-                code_editor_set_text(.store.active_key, "")
-            }
-        }
+        .ActNew -> { store.ActNew() }
         .ActOpen -> { store.ActOpen() }
         .ActSave -> { store.ActSave() }
+        .ActSaveAs -> { store.ActSaveAs() }
+        .OpenAccepted(files str) -> { store.OpenAccepted(files) }
+        .OpenCancelled -> { store.OpenCancelled() }
+        .OpenError(value str) -> { store.OpenError(value) }
+        .DiffBAccepted(files str) -> { store.DiffBAccepted(files) }
+        .DiffBCancelled -> { store.DiffBCancelled() }
+        .DiffBError(value str) -> { store.DiffBError(value) }
+        .SaveAccepted(files str) -> { store.SaveAccepted(files) }
+        .SaveCancelled -> { store.SaveCancelled() }
+        .SaveError(value str) -> { store.SaveError(value) }
+        .OverwriteConfirmGo -> { store.OverwriteConfirmGo() }
+        .OverwriteConfirmCancel -> { store.OverwriteConfirmCancel() }
+        .ConflictCancel -> { store.ConflictCancel() }
+        .ConflictSaveAs -> { store.ConflictSaveAs() }
+        .ConflictReload -> { store.ConflictReload() }
+        .ConfirmSaveClose -> { store.ConfirmSaveClose() }
         .ActQuit -> { store.ActQuit() }
         .ActUndo -> { store.ActUndo() }
         .ActRedo -> { store.ActRedo() }

@@ -78,3 +78,8 @@ action；DSL 优先，外挂 auto-edit.at 形态兼容）。`handler: .ActXxx`
 - Plan 630 补记：声明式 menubar 组件族（VM lowering 到 Popover 原语，
   Vue 直出 shadcn Menubar；空 `menubar {}` 保持 actions 合成语义）。
 - PLAN-001/002：bootstrap 与 bps dep 消费（见 PROVENANCE 与 reviews 册）。
+
+## 文档可靠性与桌面四组合（PLAN-034 / M5，SD-01）
+
+- 权威契约见 [modules/document-safety.md](modules/document-safety.md)：每文档以 `(doc_id, gen)` 为唯一身份，生命周期 `未装载 → 装载中 → 就绪 | 装载失败`（缺失与非法 UTF-8 以只读呈现，禁止写入）；保存与编辑校验走 `auto.widget.editor.*.v1` 受检宿主操作（`code_editor_document_{open,close,load,save,state}`、`disk_stamp`、`apply_edits`、`draft`），正文不经 VM 字符串桥。
+- 桌面入口守住 ACE/AV 与 ACE/A2R 的 `merged` / `split` 四种组合（`-r av`、`--no-merge`、`-r rs`、`--no-merge`）；文件打开、保存、另存为与比较使用官方异步 `FileDialog`（仅在 `.store.*_dialog_open` 为真时条件挂载，避免关闭态 50 ms 子定时器空转）。

@@ -1,0 +1,26 @@
+{
+  "script": "specs/auto-edit/tests/smoke_t234_diff.py",
+  "baseline_repo": "auto-edit",
+  "baseline_commit": "16fed8d",
+  "render": "av",
+  "recorded_at": "2026-12-22",
+  "note": "Pre-existing failures on main before PLAN-034; M5 V-13b requires the work tree failure set to be a subset of this list (no new regressions).",
+  "count": 15,
+  "failures": [
+    "T-04 推进/回绕序列 1,2,0,1,0",
+    "P15① vmode=inline（契约字段+旗标）",
+    "P15① irows 计数=推导期望",
+    "P15① 形状计数 idel/iadd/ictx=推导期望",
+    "P15② 钮文翻转（并排 在快照/内联 不在）",
+    "T-03 关闭 diff_open=false",
+    "T-03 行/导航态清零",
+    "P15 关闭复位 vmode=side+投影清空",
+    "P15④ 内联级截断（irows=600+truncated）",
+    "P15④ 双注记并列在快照（渲染截断+内联截断）",
+    "P15④ cap 实例关闭复原",
+    "P17① 旁路自开（+1/-1 side）",
+    "P17② jumpB（视图藏+tab=3+return 旗标+pend 清）",
+    "P17③ 落点读回（hunk0 b1=1[ctx=3 窗] → line=2）",
+    "P17④ 保存自动重比（视图自动重开+8/8 变形+vmode 保持+return 清+重比行+落盘）"
+  ]
+}

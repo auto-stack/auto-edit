@@ -45,6 +45,16 @@ except ImportError:
 MCP_PORT_DEFAULT = 9247
 
 
+
+# PLAN-034: large documents now save through the checked host path;
+#            the legacy "saved (direct)" line is kept for older builds.
+SAVED_MARKS = ("saved (direct): ", "saved: ")
+
+
+def saved_mark(text: str) -> bool:
+    return any(k in (text or "") for k in SAVED_MARKS)
+
+
 def pick_free_port(start=MCP_PORT_DEFAULT):
     import socket
     for port in range(start, start + 100):
@@ -149,13 +159,35 @@ def find_button_by_text(snapshot_text, label):
     return m.group(1) if m else None
 
 
+_TOOLBAR_LABEL_BY_ICON = {
+    "file-plus": "新建",
+    "folder-open": "打开…",
+    "save": "保存",
+    "undo-2": "撤销",
+    "redo-2": "重做",
+    "scissors": "剪切",
+    "copy": "复制",
+    "clipboard": "粘贴",
+    "terminal": "切换 Console",
+    "git-compare": "比较文件…",
+    "search": "查找",
+    "log-out": "退出",
+}
+
+
 def find_button_by_icon(snapshot_text, icon):
-    """Synthesized toolbar buttons carry PUA icon labels
-    ("<icon>") — locate the button node by icon name."""
+    """Locate a toolbar button by icon name (PUA label or action title)."""
     marker = "" + icon + ""
     pat = re.compile(r'button #(\w+) "[^"]*' + re.escape(marker))
     m = pat.search(snapshot_text)
-    return m.group(1) if m else None
+    if m:
+        return m.group(1)
+    label = _TOOLBAR_LABEL_BY_ICON.get(icon)
+    if label:
+        m2 = re.search(r'button #(\w+) "' + re.escape(label) + r'"', snapshot_text)
+        if m2:
+            return m2.group(1)
+    return None
 
 
 def find_button_by_onclick(snapshot_text, handler):
@@ -381,7 +413,7 @@ def run_tests(mcp_url, proc):
         st = mcp.state("title_active", "path_active")
         result.check("title_active reset to untitled", state_str(st, "title_active") == "untitled.at", st)
         result.check("path_active cleared", state_str(st, "path_active") == "", st)
-        result.check("new logged", "new: cleared" in (state_str(mcp.state("console"), "console") or ""), "")
+        result.check("new logged", "new: untitled" in (state_str(mcp.state("console"), "console") or ""), "")
     else:
         result.check("new menu item found", False, "no .ActNew in file menu snapshot")
 
@@ -393,8 +425,14 @@ def run_tests(mcp_url, proc):
     if item:
         mcp.click(item)
         time.sleep(0.3)
-        tab_after = state_int(mcp.state("tab"), "tab")
-        result.check("tab flipped", tab_after == 1 - tab_before, f"{tab_before} -> {tab_after}")
+        st_tab = mcp.state("tab", "tab_count")
+        tab_after = state_int(st_tab, "tab")
+        tab_total = state_int(st_tab, "tab_count")
+        # PLAN-034: ActNew always creates an independent tab, so the cycle is
+        # over N tabs (not the original two starter tabs).
+        want_tab = (tab_before + 1) % tab_total if tab_total > 1 else tab_before
+        result.check("tab flipped", tab_after == want_tab,
+                     f"{tab_before} -> {tab_after} (tabs={tab_total}, want {want_tab})")
     else:
         result.check("switch-tab menu item found", False, "no .ActSwitchTab in view menu")
 
@@ -1708,8 +1746,13 @@ def run_tests(mcp_url, proc):
                 t.click(nbtn)
                 time.sleep(0.8)
             sess = _t14_read_sess(ad)
-            result.check("T14.8 ActNew untitled: file path cleared → excluded",
-                         sess is not None and len(sess.get("tabs", [])) == 0,
+            t8_st = t.state("tab_count", "title_active", "path_active")
+            result.check("T14.8 ActNew untitled: independent tab, file tab kept, untitled excluded",
+                         sess is not None and len(sess.get("tabs", [])) == 1
+                         and sess["tabs"][0].get("path") == fa
+                         and state_int(t8_st, "tab_count") == 2
+                         and state_str(t8_st, "title_active") == "untitled.at"
+                         and state_str(t8_st, "path_active") == "",
                          json.dumps(sess, ensure_ascii=False)[:160] if sess else "no file")
             _kill_proc_tree(p14)
         except Exception as e:
@@ -3033,10 +3076,10 @@ def run_tests(mcp_url, proc):
                 t17.click(sbtn)
             for _ in range(16):
                 dblk = state_str(t17.state("console"), "console") or ""
-                if "saved (direct): " in dblk:
+                if saved_mark(dblk):
                     break
                 time.sleep(0.25)
-            if "saved (direct): " in dblk:
+            if saved_mark(dblk):
                 break
         save_s = round(time.time() - t017, 2)
         st3 = t17.state("console", "big_hint")
@@ -3044,7 +3087,7 @@ def run_tests(mcp_url, proc):
         with open(f_big50, "rb") as fh:
             head_new = fh.read(4096)
         result.check("T17.3 big save 直写（console saved direct+字节全等+时长 sane）",
-                     "saved (direct): " in (state_str(st3, "console") or "")
+                     saved_mark(state_str(st3, "console") or "")
                      and size_after == size_before
                      and head_new.startswith(b"line 00000000")
                      and save_s < 5.0,
@@ -3347,8 +3390,7 @@ def run_tests(mcp_url, proc):
         if sbtn:
             t17g.click(sbtn)
             for _ in range(60):
-                if "saved (direct): " in (state_str(t17g.state("console"),
-                                                     "console") or ""):
+                if saved_mark(state_str(t17g.state("console"), "console") or ""):
                     saved_1gb = True
                     break
                 time.sleep(0.25)
@@ -3433,12 +3475,12 @@ def run_tests(mcp_url, proc):
             t18.click(sbtn18)
         for _ in range(40):
             blk18 = state_str(t18.state("console"), "console") or ""
-            if "saved (direct): " in blk18:
+            if saved_mark(blk18):
                 break
             time.sleep(0.25)
         st18ro = t18.state("readonly_active", "readonly_label")
         result.check("T18.1 513MB 零编辑直写往返（saved direct+byte-for-byte+readonly 零置位）",
-                     "saved (direct): " in blk18
+                     saved_mark(blk18)
                      and os.path.getsize(f_513) == size18
                      and state_bool(st18ro, "readonly_active") is False,
                      f"console_tail={blk18[-100:]!r} "
@@ -3651,7 +3693,7 @@ def main():
         "AUTOUI_MCP_PORT": str(mcp_port),
     }
     proc = subprocess.Popen(
-        [AUTO_BIN, "run", "-r", "vm"],
+        [AUTO_BIN, "run", "-r", os.environ.get("AUTO_RENDER", "av")],
         cwd=PROJECT,
         env=t9_env,
         stdout=app_log,

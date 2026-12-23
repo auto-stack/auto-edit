@@ -46,6 +46,12 @@ widget StatusBar {
                 if .store.big_hint != "" {
                     text .store.big_hint { style: "text-[11px] text-amber-400" }
                 }
+                if .store.save_notice != "" {
+                    text .store.save_notice { style: "text-[11px] text-red-400" }
+                }
+                if .store.draft_warn != "" {
+                    text .store.draft_warn { style: "text-[11px] text-amber-400" }
+                }
 
                 text "${.store.line}:${.store.col}" {
                     style: "text-[11px] text-muted-foreground ml-auto"
