@@ -80,6 +80,11 @@ find_effective 串拼装协议驱动高亮/替换/fif 三消费面（editor-stor
 75/0）+ tests/fixtures/find/ 四件；检测器白名单扩 ReplaceAllRequest
 （第三件显式全文操作）。上游件（单处替换/find_prev/匹配计数/goto 行
 + T-00 衍生观察件）登记 docs/upstream 2026-09 供料 §12。
+*（M6 升级注记 · PLAN-035，SD-05：上述单文件查找/定位/替换缺口已由
+PLAN-035 补齐——统一经宿主 `code_editor_search` 提供单次替换、仅选区替换、
+`Shift+F3` 上一处与回绕、匹配序号/错误态、`Ctrl+G` 行列跳转、>1 MiB 普通
+文档单步撤销全部替换；`ReplaceAllRequest` 已从全文读白名单移除，历史
+PLAN-009 交付记录保持不变。）*
 
 **第三件已落（PLAN-010，2026-09-23）**：**会话恢复（懒装载）+ 最近文件**
 ——退出/崩溃后重启还原 tab 集+激活位，恢复 N tab 只读 1 个文件（懒装载

@@ -198,3 +198,9 @@ PLAN-016**）
 
 - **文档读写与恢复副本**：编辑器正文装载、条件原子保存、磁盘基线探测、批量字节编辑与恢复草稿改走 `auto.widget.editor.*.v1` 受检宿主操作（`code_editor_document_{open,close,load,save,state}`、`disk_stamp`、`apply_edits`、`draft`），由 `auto-lang` `Rope::write_file_checked` 与 `auto-ui` `code_editor/core/m5.rs` 执行，支持 `CreateOnly`/`MustMatch(DiskStamp)`、分页源复核、同目录独占临时文件原子替换及 `needs_verify` 核验重试；完整协议见 [document-safety.md](document-safety.md)。
 - **旧接口兼容范围**：`back.api::write_text`、`code_editor_load_file` 与 `code_editor_save` 原样保留供既有非文档消费者兼容，应用编辑器文档保存路径不再绕行旧裸写。
+
+## 单文件查找替换宿主化与目录搜索边界（PLAN-035 / M6，SD-03）
+
+- **单文件编辑器**：改走受检宿主操作 `code_editor_search(key, request_json)`（`auto.widget.editor.search.v1`），不再经 `back.api::regex_replace` 做整篇 VM 往返替换；返回小 JSON 封包（`count`/`index`/`wrapped`/`replaced`/`cursor_line`/`cursor_col`/`sel_len`/`status`/`code`/`message`）。
+- **旧端点兼容与局限**：`back.api::regex_replace` 原样保留其签名与 JSON 返回形状供旧消费者使用；其基于 `~~AM09REPLMARK~~` 哨兵的计数估算在正文含该字面标记时会产生偏差（单文件编辑器已摆脱此局限）。
+- **目录搜索语义**：`back.api::search_files` 与 `FifSearch` 保留逐行匹配、500 条截断、>10 MB 跳过与点击打开行为；`FifSearch` 显式构造 `(?i)`/`(?-i)` 与 `\b(?:...)\b` 以对齐大小写与整词分组语义，单文档按匹配计数而目录搜索按命中行计数。

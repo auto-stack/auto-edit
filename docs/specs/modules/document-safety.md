@@ -72,12 +72,10 @@ WriteErrorKind = Conflict | SourceChanged | IoError | Rejected
 系统边界：原子替换本身不提供跨进程版本比较，`MustMatch` 与替换之间
 存在窗口，应用层冲突对话框是最终防线。
 
-### 3.1 全文命令护栏
+### 3.1 全文命令护栏（PLAN-035 / M6 更新，SD-04）
 
-事件入口的 VM 步数预算按字符串字节计费（默认 100 万步）。正文装载
-≥ 1 MiB 时“全部替换”（全文读出+回写）必然超预算，`ReplaceAllRequest`
-显式拦截：console 提示 + `big_hint`，不做静默失败。50 MB 以上的 `big`
-护栏维持不变。增量编辑、受检保存不受影响。
+- **VM 请求预算 vs 文档保护阈值 vs 版本校验**：三者职责分离——①`MAX_CALL_BYTES`（1 MiB）仅约束单次宿主调用封包大小，不约束宿主内正文长度；②52,428,800 字节 / `big` / 分页文档护栏保护内存与分页一致性，对该类文档禁用替换并提示（`protected_large` / `unsupported_paged`），保留只读查找；③`expected_revision` 与 `(doc_id, gen)` 在提交前复核，拒绝陈旧或失配请求而不产生部分写入。
+- **豁免移除**：PLAN-035 将 `ReplaceAllRequest` 迁至宿主 `code_editor_search`（零 VM 全文读，实测 1 MiB±1、2 MiB 及 2 MiB 4096 处 1.81 s 单步撤销通过），并从 `tools/bench/bench.py` 的 `ALLOWED_HANDLERS` 移除 `"ReplaceAllRequest"`（仅保留 `{"EolConvert"}`）。旧 M5 V-04a 断言已迁移为 >1 MiB 宿主替换+保存+单步撤销字节全等；`readonly`、`not_ready`、`big`/`protected_large`、`unsupported_paged` 与 `output_limit_exceeded` 拒绝分支继续保留。
 
 ## 4. 字节保真
 

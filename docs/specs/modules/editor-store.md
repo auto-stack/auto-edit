@@ -191,6 +191,37 @@ EolConvert 复用面（禁 handler 侧 set_text 重写，防 last_external 清�
 （docs/upstream 2026-09 供料 §12）；Esc 关栏未接（input widget 无
 keydown 面，× 按钮为关闭路径）；跨行正则不匹配（内核逐行 find 同口径）。
 
+### 单文件查找、定位与宿主原子替换（PLAN-035 / M6，SD-01，取代上节单文件执行路径）
+
+> 来源：PLAN-035 T-03..T-07 + `src/front/editor_store.at`、`app.at`、
+> `status_bar.at` + auto-ui `code_editor/core/search.rs`。
+
+- **唯一执行入口**：单文件查找/导航/定位/清理/替换全部经受检宿主操作
+  `code_editor_search(key, request_json) -> str`（符号
+  `auto.widget.editor.search.v1`）执行。`app.at` 移除
+  `search: .store.find_effective` 绑定，杜绝 `search` 属性与显式命令双跳。
+  `find_effective` 仅保留给 `FifSearch` / 旧 T13.1 兼容性。
+- **统一快照与坐标单位**：`core/search.rs` 在同一版正文快照上以 Rust
+  `regex`（`multi_line(true).crlf(true)`）计算不重叠命中（UTF-8 字节半开
+  区间 `[start,end)`）。字面模式单次转义且替换串原样插入（`$1` 不展开）；
+  正则整词以 `\b(?:...)\b` 包裹保留捕获组编号；支持 `$1`/`${name}`/`$$`，
+  非法模板或不存在组在写入前拒绝。`Ctrl+G`（`goto`）支持一基 `行` 或
+  `行:列`（由 Rust 解析 `"target"` 字符串，列按 **Unicode 标量**计，允许行尾后
+  一位）。零宽命中按有效边界推进且不切分 CRLF/多字节字符。
+- **方向、回绕、选区范围与代次保护**：`FindNext`（`F3`/查询框 Enter）与
+  `FindPrev`（`Shift+F3`）访问同一组命中区间并回绕；状态栏与查找栏共用
+  `find_status_text`（`index/count`、`(选区)`/`(局部)`、`已回绕`、`无匹配`、
+  `错误`）。仅选区模式（`selection_only`）锁定打开查找栏时的真实选区两端
+  （零宽左闭右开），导航选区不覆盖原范围，外部编辑/撤销/切页使范围失效时
+  提示重选而不静默扩到全文。请求与回执携带 `(doc_id, gen, request_id,
+  expected_revision, query_gen)`，迟到或旧代次响应丢弃。
+- **宿主原子替换与通知去重**：`replace_current`（光标已移则先 `relocated`
+  供确认）与 `replace_all` 在宿主内完成单次撤销组 span splice 并直接更新
+  Rope（零 VM 全文往返，可处理 >1 MiB 与 >256/4096 处）；等值替换返
+  `no_change` 且不推进版本/撤销栈。`search.rs` 不调用
+  `core.mark_external_dirty()`，避免延迟重复触发 `SrcChanged`/`ApeDocDidChange`
+  与即时保存的 `did_save` 竞态。
+
 ## 会话持久化与懒恢复（PLAN-010 SD-01，M2-03）
 
 > 来源：PLAN-010 T-01..T-03 交付；恢复协议与 loaded 语义=T-00 决策记录

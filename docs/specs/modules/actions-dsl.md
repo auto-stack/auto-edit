@@ -38,3 +38,9 @@ actions 块仍负责快捷键三源绑定。
 - **动作扩展**：`actions {}` 新增 `file.save-as` → `.ActSaveAs`（`enabled_if: ".store.tab_count > 0"`）；`ActSwitchTab`（`Ctrl+D`）改为按标签数循环（取代旧双页切换）。
 - **异步文件选择器**：`ActOpen`、`DiffOpen`（A/B 双实例）与无路径保存/另存为统一接入官方 `FileDialog`（`singleFile` / `saveFile`），处理 `accepted` / `cancelled` / `error` 与冻结文档身份 `(key, doc_id, gen)`；取消比较 B 不改动原 Diff 视图，取消保存不改动原路径/脏态并中止对应关闭或退出队列。
 - **条件挂载约束**：三个 `FileDialog` 实例必须分别由 `if .store.file_dialog_open`、`if .store.diff_b_dialog_open`、`if .store.save_dialog_open` 包裹，防止关闭态 `FileDialog` 的 50 ms 子定时器常驻空转并抢占根 800 ms `App.Tick`。
+
+## 查找导航、跳转与 Escape 消费顺序（PLAN-035 / M6，SD-02）
+
+- **新增动作与快捷键**：`edit.find-prev` → `.FindPrev`（`Shift+F3`）、`edit.goto-line` → `.GotoOpen`（`Ctrl+G`）、`edit.escape` → `.ActEscape`（`Escape`）。`diff.close` 移出独立 `Escape` 快捷键，统一交由 `.ActEscape` 消费。
+- **Escape 优先级**：模态确认/覆盖层 > 跳转栏（`goto_open`）> 查找栏（`find_open`）> Diff 视图（`diff_open`）。编辑器在非 Vi 透传态且无活跃 IME `preedit` 时放行 `Escape` 冒泡至应用层；`Escape` 不加入 `is_global_shortcut_when_captured`。
+- **按键归一与焦点**：`auto-ui` `ace_actions::normalize_shortcut` 保留 `Shift+` 前缀（区分 `F3`/`Shift+F3`、`F7`/`Shift+F7`、`Ctrl+F`/`Ctrl+Shift+F`）；`devtools.rs::component_shortcut_key` 与 `is_global_shortcut_when_captured` 覆盖 `F1`–`F12`、`Shift+F3`/`F7`、`Ctrl+Shift+F`、`Ctrl+G`/`O`/`S` 等全局快捷键。查询框 `onenter` 触发 `.FindNext`，正文 Enter 仍负责换行；IME 组合输入确认先交给输入法。
