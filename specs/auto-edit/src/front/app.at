@@ -1012,12 +1012,18 @@ widget App {
                 }
             }
 
-            // PLAN-034: official FileDialog instances. Open / compare A use
-            // the first; compare B uses its own instance so the second
-            // selection reopens cleanly after the first terminal callback.
-            FileDialog (open: .store.file_dialog_open, title: .store.file_dialog_title, selectionMode: "singleFile", acceptLabel: "打开", initialDirectory: .store.ws_dir, onaccepted: .OpenAccepted($event), oncancelled: .OpenCancelled, onerror: .OpenError($event)) {}
-            FileDialog (open: .store.diff_b_dialog_open, title: "选择比较文件 B", selectionMode: "singleFile", acceptLabel: "打开", initialDirectory: .store.ws_dir, onaccepted: .DiffBAccepted($event), oncancelled: .DiffBCancelled, onerror: .DiffBError($event)) {}
-            FileDialog (open: .store.save_dialog_open, title: .store.save_dialog_title, selectionMode: "saveFile", acceptLabel: "保存", defaultFileName: .store.save_dialog_default, defaultExtension: "", initialDirectory: .store.ws_dir, onaccepted: .SaveAccepted($event), oncancelled: .SaveCancelled, onerror: .SaveError($event)) {}
+            // PLAN-034: official FileDialog instances. Conditionally mounted
+            // only while open so closed dialogs do not run their 50ms child
+            // timer and starve root Tick / UI recomposition.
+            if .store.file_dialog_open {
+                FileDialog (open: .store.file_dialog_open, title: .store.file_dialog_title, selectionMode: "singleFile", acceptLabel: "打开", initialDirectory: .store.ws_dir, onaccepted: .OpenAccepted($event), oncancelled: .OpenCancelled, onerror: .OpenError($event)) {}
+            }
+            if .store.diff_b_dialog_open {
+                FileDialog (open: .store.diff_b_dialog_open, title: "选择比较文件 B", selectionMode: "singleFile", acceptLabel: "打开", initialDirectory: .store.ws_dir, onaccepted: .DiffBAccepted($event), oncancelled: .DiffBCancelled, onerror: .DiffBError($event)) {}
+            }
+            if .store.save_dialog_open {
+                FileDialog (open: .store.save_dialog_open, title: .store.save_dialog_title, selectionMode: "saveFile", acceptLabel: "保存", defaultFileName: .store.save_dialog_default, defaultExtension: "", initialDirectory: .store.ws_dir, onaccepted: .SaveAccepted($event), oncancelled: .SaveCancelled, onerror: .SaveError($event)) {}
+            }
 
             StatusBar()
         }

@@ -280,7 +280,12 @@ def main():
         assert "fn formatted_ok()" in main_at.read_text(encoding="utf-8")
         win.until(lambda: save_marker.exists(), lambda v: v is True, "LSP received textDocument/didSave")
 
-        # 8. ApeDocDidChange
+        # 8. ApeDocDidChange (LspFormat already dispatched did_change for its
+        # revision, so advance the document revision before verifying a fresh
+        # did_change dispatch is not stale-skipped).
+        win.dispatch("FindReplaceInput", {"find_effective": "42", "find_replacement": "43"})
+        win.dispatch("ReplaceAllRequest")
+        win.until(lambda: win.state("ape_doc_last_kind"), lambda v: v == "did_save", "still at did_save before explicit emit")
         win.dispatch("ApeDocDidChange")
         win.until(lambda: win.state("ape_doc_last_kind"), lambda v: v == "did_change", "ApeDocDidChange dispatched")
         assert win.state("ape_doc_dispatched_count") >= 1, win.state("ape_doc_dispatched_count")

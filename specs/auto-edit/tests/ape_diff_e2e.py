@@ -83,7 +83,7 @@ class Window:
             raise
         return win
 
-    def call(self, name, *, io_timeout=3.0, **args):
+    def call(self, name, *, io_timeout=6.0, **args):
         request = urllib.request.Request(
             self.url,
             json.dumps({
@@ -100,7 +100,7 @@ class Window:
             raise RuntimeError(result["content"][0]["text"])
         return result["content"][0]["text"] if "content" in result else result
 
-    def until(self, observe, predicate, label, timeout=8.0):
+    def until(self, observe, predicate, label, timeout=20.0):
         start = time.monotonic()
         last = None
         while time.monotonic() - start < timeout:
@@ -135,7 +135,7 @@ class Window:
     def dispatch(self, event_name, state=None):
         res = self.call(
             "autoui_fixture",
-            io_timeout=4.0,
+            io_timeout=10.0,
             schema_version=1,
             state=state if state else {"diff_provider_id": "auto"},
             trigger={"widget": "App", "event": event_name},

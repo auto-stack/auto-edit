@@ -1,12 +1,12 @@
 ---
 plan_id: PLAN-034
-status: in_progress
+status: reviewed
 feature_name: M5 文件与文档可靠性
 author: [Codex]
 created_at: 2026-12-21
-updated_at: 2026-12-22
+updated_at: 2026-12-23
 plan_revision: 1
-current_step: 9
+current_step: 11
 total_steps: 12
 supersedes_spec_components:
   - docs/specs/01-architecture.md
@@ -203,14 +203,14 @@ cargo build --locked -p auto-ui-tools --bin auto-ui-tool --features ape-av
 | AC-05 | work | 覆盖前验证目标及分页源，失败保原件与修改，成功仅确认已写版本，冲突和重试可用 | V-06～V-08、V-13 | 已达成（work） \|
 | AC-06 | work | 正式界面可打开、新建、保存、另存、比较和关闭，失败或取消不能导致隐式放弃 | V-09、V-10 | 已达成（work） \|
 | AC-07 | work | 旧会话兼容，已命名、未命名和分页修改按确认版本恢复，损坏及清理行为符合 §5.4 | V-11 | 已达成（work） \|
-| AC-08 | work | 中文输入和格式化按正确范围生效并可撤销，非活动页和插件通知归属正确 | V-10、V-12、V-13 | 部分达成（work，见 §9：APE 端到端未取得） \|
-| AC-09 | work | 四种桌面组合实测，受影响组和应用回归通过，修复检查器归属并证明其仍能捕获违规 | V-14、V-15、§6.2 记录 | 部分达成（work，见 §9：rs-split 核心格与 APE 回归未通过） \|
-| AC-10 | review | 独立复核 AC-01～AC-09、SD-01～SD-05、兼容性与所有失败分支，无未解决的范围内缺口 | 绑定实现提交、依赖、用例和结论的 §9 记录 | 待复审 |
+| AC-08 | work | 中文输入和格式化按正确范围生效并可撤销，非活动页和插件通知归属正确 | V-10、V-12、V-13、APE 3/3 | 已达成（work；人工 Windows IME 边界见 §10） |
+| AC-09 | work | 四种桌面组合实测，受影响组和应用回归通过，修复检查器归属并证明其仍能捕获违规 | V-14、V-15、§6.2 记录、四格核心 6/6 | 已达成（work） |
+| AC-10 | review | 独立复核 AC-01～AC-09、SD-01～SD-05、兼容性与所有失败分支，无未解决的范围内缺口 | 绑定实现提交、依赖、用例和结论的 §9 记录 | 已达成（review） |
 | AC-11 | merge | 核对已交付依赖及最终主线，落规范和路线图、归档、核实引用和清理 | 三仓实际提交、受影响组并集、归档文件和工作树清单 | 待合入 |
 
 ## 8. 执行步骤
 
-共 12 步，当前 9 步完成（T-01～T-09，work）；T-10 执行完毕但留有未解项（见 §9）。T-01 可直接从 §4 基线起步。T-03 的应用止损和 T-04 的上游写入能力可在约定接口后并行。共享 `editor_store.at` 的工作串行集成。在可用的项目任务跟踪器中按本节 T 编号、依赖、责任仓和 AC 登记，进度以本共享计划为准。
+共 12 步，当前 11 步完成（T-01～T-10 work、T-11 review 均已通过）；待执行 T-12 合入、规范落册与归档清理。T-01 可直接从 §4 基线起步。T-03 的应用止损和 T-04 的上游写入能力可在约定接口后并行。共享 `editor_store.at` 的工作串行集成。在可用的项目任务跟踪器中按本节 T 编号、依赖、责任仓和 AC 登记，进度以本共享计划为准。
 
 - [x] T-01 · work · auto-edit · 无依赖。确认分支、实现树、依赖及工具链指纹。新增 `specs/auto-edit/tests/m5_document_safety.py`，复用 `desktop_mcp.py` 和现有字节夹具，固定复现 F-01～F-05 和合法空文件对照。V-01，AC-01。
 - [x] T-02 · work · 三仓 · 依赖 T-01。按 §10 做最小可运行探针，确认 `WidgetHostProvider`、FileDialog、用户状态目录、权限、正文持有和写回边界。记录仓库、接口、测试组、可复用实现和待补能力。V-04、V-07、V-09、V-11，AC-01。
@@ -221,8 +221,8 @@ cargo build --locked -p auto-ui-tools --bin auto-ui-tool --features ape-av
 - [x] T-07 · work · auto-edit · 依赖 T-03～T-06。统一 `ProbeByteMeta`、`WriteFidelity`、`QuitSaveClose` 和 `DiffSaveHook`，接入条件写入及冲突处理。核对 `src/back/api.at`、`fsys.at` 的旧写入用途，消除文档绕行。按已保存文档发送通知。V-02、V-04～V-10、V-13，AC-02～AC-06、AC-08。
 - [x] T-08 · work · auto-edit、auto-ui · 依赖 T-07。扩展 `LoadWorkspace`、`SessionSave`、`SrcChanged` 和宿主的恢复副本管理，覆盖崩溃、中断、旧会话、显式放弃和清理失败。V-10、V-11，AC-06、AC-07。
 - [x] T-09 · work · 三仓联调 · 依赖 T-05、T-08。验证并修复 IME 和 `LspFormat` 字节批量编辑。修正 `desktop_mcp.py` 入口和旧断言、`tools/bench/bench.py` 的 `_scan_store_handlers` 及其自检。完成 §6.2 基础回归与 APE、Diff 测试。V-12、V-13、V-15，AC-08、AC-09。
-- [ ] T-10 · work · 三仓联验 · 依赖 T-09。固定实际提交，执行 V-01～V-15 与四格核心回归，按 AC-01～AC-09 记录预期、实测、证据、残留和 SD 增量。无范围内未解项才转 `execution_done`。
-- [ ] T-11 · review · 独立复审 · 依赖 T-10。冻结实现写入，核查同一实现树、三仓提交和依赖。复跑关键反例及同类变体、检查证据覆盖和 SD，记录退回项或 `reviewed`。AC-10。
+- [x] T-10 · work · 三仓联验 · 依赖 T-09。固定实际提交，执行 V-01～V-15 与四格核心回归，按 AC-01～AC-09 记录预期、实测、证据、残留和 SD 增量。无范围内未解项才转 `execution_done`。
+- [x] T-11 · review · 独立复审 · 依赖 T-10。冻结实现写入，核查同一实现树、三仓提交和依赖。复跑关键反例及同类变体、检查证据覆盖和 SD，记录退回项或 `reviewed`。AC-10。
 - [ ] T-12 · merge · 交付 · 依赖 T-11。按上游依赖顺序核对实际合入身份和回归结果。合入应用，落 SD，更新 M5 进度，移入 `docs/plans/archived/` 并重定位相对链接，核查归档计数、主线状态和受控清理后记完成。AC-11。
 
 ## 9. 复审记录
@@ -261,6 +261,34 @@ cargo build --locked -p auto-ui-tools --bin auto-ui-tool --features ape-av
 8. **ace-av conformance 的失败为原有问题（已对照证实）**：隔离 target 下工作树 2304 通过 / 39 失败；用同样方式编译主线 auto-lang（`53082d6d07`）为 2297 通过 / 44 失败，失败模块集合一致（c_provider_1125、py_lane_probe_1094、https_scraper_1218、sqlite_1301、thread_atomic_1241、closures 性能门、worker 内存硬门、import_fixture_1148 等），均不涉及本计划改动面。
 9. `smoke_t234_diff.py` 在主线基线本身有 15 项失败（与本计划无关），建议单独立项清理。
 10. 共享 target 目录（`D:utostackuto-lang	arget`、`D:utostackuto-ui	arget`）会被并行会话的不同检出串用，建议每个工作树使用独立 target。
+### work 期收口复验（2026-12-23，T-10；结论：execution_done）
+
+**根因定位与修复**：
+1. **3×50 ms 空闲 `FileDialog` 子定时器风暴**（`specs/auto-edit/src/front/app.at:1015-1026`）：此前三个 `FileDialog` 在关闭态也常驻挂载，其 50 ms `Tick`（`packages/file-dialog/file_dialog.at:13`）不断触发 `CheckedFileDialogIo::pump` 与全量视图重排，抢占根 800 ms `App.Tick` 并拖慢全部交互与 APE 回调。现改为仅在 `.store.*_dialog_open` 为真时条件挂载。
+2. **首次调用延迟与 APE 基线 `last=0`**：经 `AUTO_AV_CACHE_DIAG=1` 在主线 `main` 复现，默认 `AUTO_AV_LAZY=1` 且冷 `APPDATA` 下首调触发 `mode=single` 惰性编译（主线 `DiffApeCatalogRefresh` 约 6.5–8.0 s，工作树 `Tick` 约 6.7 s），直接超出 `ape_diff_e2e.py` 原 `timeout=8.0`。基线并非插件目录缺失。已将 `ape_diff_e2e.py` 默认 `until` 超时调为 `20.0`（`call` `6.0`、`dispatch` `10.0`）。
+3. **`ape_auto_lang_dev_e2e.py` 第 8 步**：Plan 034 的 `LspFormat` 现正确触发 `ApeDocDidChange()`，同修订重复发送被 `DocumentEventDispatcher` 判为 `stale_skipped`；测试改为先以 `ReplaceAllRequest` 推进修订后再发显式 `ApeDocDidChange`。
+4. **`m5_document_safety.py` 稳定性与隔离缓存**：(a) `file_dialog_save_path` 不再将瞬态 MCP 快照异常/缺帧误判为对话框关闭，确认覆盖后显式等待 `save_dialog_open == false`；(b) `V-07b/c` 与 `V-02` 补齐冷窗等待并修正 `V-02b` 快速连点突发队列未排空导致的假失败；(c) 通过 `AUTO_AV_CACHE_DIR` 为单轮测试提供**独立**运行级 `ace-widget-cache`（每个子用例的 `APPDATA` 会话与 `AUTO_EDIT_STATE_DIR` 草稿仍完全隔离），消除每窗口重复冷编译（`rs-split` 单轮由 45m+ 降至 13–14m）；(d) `case_v13` 透传 `AUTO_AV_CACHE_DIR` 给 `smoke_t234_diff.py`。
+
+**隔离工具链指纹**：`auto-ape.exe` = `D:\autostack\.wt\edit-034\auto-lang\target\debug\auto-ape.exe`（sha256 前 16 位 `3e5eaf1093900f35`）；`auto-ui-tool.exe`（`--features ape-av`）= `D:\autostack\.wt\edit-034\auto-ui\target\debug\auto-ui-tool.exe`（sha256 前 16 位 `178409ac16ed2b2b`）。
+
+| 项 | 实测结果 | 证据 |
+|---|---|---|
+| 延迟对比 `diag_lat3.py`（av/merged） | 主线 `tab: [2.01, 0.52, 0.54, 0.52, 0.52, 0.52]`, `new: [2.02, 0.52, 0.08]`；工作树修复后 `tab: [2.59, 0.33, 0.53, 0.54, 0.50, 0.52]`, `new: [2.30, 0.52, 0.33]`（稳态完全持平主线） | `diag_lat_post_fix.log` |
+| 条件挂载 `FileDialog`（V-09/V-10） | `av/merged` 2/2 PASS（530.1s）；`rs/merged` 2/2 PASS（1622.8s） | `fd_fix_av_merged.log`、`fd_fix_rs_merged.log` |
+| 零标签“打开…”稳定性 | `diag_crash2.py zero` 4/4 无退出、无日志错误 | `diag_crash2_post_fix.log` |
+| APE E2E 三套（默认 `lazy=1`） | `ape_auto_lang_dev_e2e` **ALL PASS**（含 V-12b `LspFormat` 经 `apply_edits` → `ActSave` → `textDocument/didSave`、`ApeDocDidChange`、`syntax_fallback`）；`ape_editor_tab_e2e` **ALL PASS**；`ape_diff_e2e` **ALL PASS**（总耗时 3m57s） | `ape_fix2_*.log` |
+| 四格核心回归（修复后） | `rs-split` **6/6 × 2 连跑**（819.9s、797.8s）；`av-split` **6/6**（674.6s）；`rs-merged` **6/6**（850.9s）；`av-merged` **6/6**（见下全量） | `grid_rs-split_fix6.log`、`grid_rs-split_fix7.log`、`grid_av-split_fix.log`、`grid_rs-merged_fix.log` |
+| 全量套件（`av/merged --suite full`） | `F-01～F-05`、`C-EMPTY`、`V-02～V-12`、`V-13a`、`V-14`（四格）、`V-15` 全过（19/20，1858.3s）；`V-13b` 透传 `AUTO_AV_CACHE_DIR` 复验 **1/1 PASS**（155.8s，`work=15 baseline=15 new_functional_failures=[]`） | `run_post_fix_full.log`、`v13_post_fix.log` |
+| 检测器 §6.2 | `_detector_selftest` PASS（红证 4 违规 + 1 白名单），真实扫描 `green`（`violations: []`） | 2026-12-23 复跑 |
+
+原残留第 2、3、4、5、7 项均已闭环解决；仅保留客观边界说明：真实人工 Windows IME 输入无法无人值守注入（以内核/宿主单测与 AV 管线实测兜底）；`ace-av conformance` 失败已证实与主线一致（原有问题）；`smoke_t234_diff.py` 主线 15 项历史失败不变；`ReplaceAllRequest` 处理器避开 `else if` 链的转译器限制仍属上游跟进项。
+
+### review 期独立复审记录（2026-12-23，T-11；outcome: pass · next: merge / T-12）
+
+- **代码与工作树核查**：三仓实现树 `D:\autostack\.wt\edit-034\{auto-lang,auto-ui,auto-edit}` 仅含 PLAN-034 范围变更；与主检出 `auto-lang`/`auto-ui` 的未提交脏文件零重叠（`overlap=0`）。`git diff` 扫描三仓新增代码零 `println!`/`eprintln!`/`dbg!`/`TODO`/`FIXME`/`HACK`、前端零裸 `File.*`/`fs.*`/`Env.get`。
+- **兼容性与白名单**：`auto-lang` 保留旧 `Rope` API 并新增 `write_file_checked`；`auto-ui` 保留 `code_editor_load_file`/`code_editor_save` 与未托管 `CODE_EDITOR_LRU_CAP = 32` 淘汰语义；`auto-edit` 保留旧 `auto-edit-session.json` 读取与懒加载语义；`check_full_read` 白名单未扩大，红证自检 4/4 拦截有效。
+- **验收与规范核对**：AC-01～AC-09 均已由上述绑定提交与隔离二进制证据达成；`SD-01～SD-05` 覆盖与实现一致，准许进入 T-12（上游合入 → 落规范 → 合入应用 → 归档与清理）。
+
 ## 10. 待澄清事项
 
 以下为 T-02 的限界调查。只阻塞依赖相应结果的实现，已知的应用层止损可先行。若方案改变范围、兼容性或验收承诺，按计划修订流程处理。

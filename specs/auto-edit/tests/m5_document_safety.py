@@ -420,7 +420,7 @@ class AppWindow:
         except Exception:
             return False
 
-    def wait_loaded(self, needle: str, timeout: float = 25.0) -> bool:
+    def wait_loaded(self, needle: str, timeout: float = 60.0) -> bool:
         def loaded() -> bool:
             c = self.console()
             return "loaded: " in c and needle in c
@@ -539,6 +539,8 @@ class Harness:
         self.artifacts = Path(args.artifacts).resolve() if args.artifacts else _default_artifacts()
         self.artifacts.mkdir(parents=True, exist_ok=True)
         self.work = Path(tempfile.mkdtemp(prefix="m5-034-work-"))
+        self.av_cache = self.work / "ace-widget-cache"
+        self.av_cache.mkdir(parents=True, exist_ok=True)
         self.results: list[CaseResult] = []
         self._case: CaseResult | None = None
         self.expect = args.expect
@@ -602,8 +604,11 @@ class Harness:
 
     def launch(self, appdata: Path | None = None, extra_env: dict | None = None,
                remove_bypass_env: bool = True) -> AppWindow:
+        env = {"AUTO_AV_CACHE_DIR": str(self.av_cache)}
+        if extra_env:
+            env.update(extra_env)
         return AppWindow(self.project, self.args.render, self.args.topology,
-                         appdata=appdata, extra_env=extra_env,
+                         appdata=appdata, extra_env=env,
                          remove_bypass_env=remove_bypass_env)
 
     # ---- shared UI operations ----
@@ -937,21 +942,42 @@ class Harness:
         """
         deadline = time.monotonic() + timeout
         typed = False
+        confirmed_overwrite = False
         navigated = directory is None
         goto_at = None
         while time.monotonic() < deadline:
             try:
                 snap = app.snapshot()
             except Exception:
-                return typed
+                if app.proc is not None and app.proc.poll() is not None:
+                    return typed
+                time.sleep(0.5)
+                continue
             if "选择保存位置" not in snap:
                 if typed:
-                    return True
+                    if app.proc is not None and app.proc.poll() is not None:
+                        return True
+                    try:
+                        if self.state_field(app, "save_dialog_open") is False:
+                            return True
+                    except Exception:
+                        if app.proc is not None and app.proc.poll() is not None:
+                            return True
                 time.sleep(0.4)
                 continue
             if overwrite_dialog and "替换现有文件?" in snap:
-                self.click_any_button(app, "确认覆盖")
+                if self.click_any_button(app, "确认覆盖"):
+                    confirmed_overwrite = True
                 time.sleep(0.8)
+                continue
+            if overwrite_dialog and confirmed_overwrite:
+                try:
+                    if self.state_field(app, "save_dialog_open") is False:
+                        return True
+                except Exception:
+                    if app.proc is not None and app.proc.poll() is not None:
+                        return True
+                time.sleep(0.4)
                 continue
             if not navigated:
                 if goto_at is None:
@@ -1306,7 +1332,7 @@ class Harness:
             sess["recents"] = [{"path": str(b), "title": "B.txt"}]
             self.session_path(ad).write_text(json.dumps(sess, ensure_ascii=False), encoding="utf-8")
             with self.launch(ad) as app:
-                ok_load = app.wait_loaded("A.txt", timeout=30)
+                ok_load = app.wait_loaded("A.txt", timeout=60)
                 con0 = app.console()
                 only_a = ("loaded:" in con0 and "A.txt" in con0 and "B.txt 17" not in con0)
                 st0 = app.state(["tab_count", "tab", "title_active", "loaded_bytes"])
@@ -1357,7 +1383,7 @@ class Harness:
             ad2 = self.work / "ad-v02b"
             self.inject_session(ad2, [a, b], active=0)
             with self.launch(ad2) as app:
-                app.wait_loaded("A.txt", timeout=30)
+                app.wait_loaded("A.txt", timeout=60)
                 for _ in range(2):
                     # click B tab title then immediately A tab title; refresh
                     # the snapshot for each click so element ids are current.
@@ -1372,25 +1398,34 @@ class Harness:
                             except Exception:
                                 pass
                     # no settle: queue the rapid burst before the UI processes it
-                # Let the queued activation burst drain, then anchor on A.
-                time.sleep(3.0)
+                # Let the queued activation burst drain, then anchor on A and
+                # confirm it stays A (title + path + 33 bytes) across a quiet
+                # window so no stale burst click can overwrite the readback.
+                time.sleep(3.5)
                 ok_a_click = False
+                st = {}
                 for _ in range(8):
-                    app.click_until(
-                        "A.txt",
-                        lambda: self.state_field(app, "title_active") == "A.txt",
-                        timeout=20)
+                    cur_title = self.state_field(app, "title_active")
+                    if cur_title != "A.txt":
+                        app.click_until(
+                            "A.txt",
+                            lambda: self.state_field(app, "title_active") == "A.txt",
+                            timeout=20)
                     try:
                         app.wait(
                             lambda: ((self.state_field(app, "title_active") == "A.txt")
                                      and (self.state_field(app, "path_active") or "").endswith("A.txt")),
                             "A anchored", timeout=12)
-                        ok_a_click = True
-                        break
+                        time.sleep(1.5)
+                        st = app.state(["tab_count", "tab", "title_active", "loaded_bytes", "path_active"])
+                        if (st.get("title_active") == "A.txt"
+                                and (st.get("path_active") or "").endswith("A.txt")):
+                            ok_a_click = True
+                            break
                     except Exception:
                         time.sleep(0.5)
-                time.sleep(0.8)
-                st = app.state(["tab_count", "tab", "title_active", "loaded_bytes", "path_active"])
+                if not st:
+                    st = app.state(["tab_count", "tab", "title_active", "loaded_bytes", "path_active"])
                 ok_a = (ok_a_click and st.get("title_active") == "A.txt"
                         and (st.get("path_active") or "").endswith("A.txt"))
                 # Activate B and save; content must stay B's 17 bytes.
@@ -1399,7 +1434,7 @@ class Harness:
                 for _ in range(4):
                     clicked_b = app.click_until(
                         "B.txt", lambda: self.state_field(app, "title_active") == "B.txt",
-                        timeout=15) or clicked_b
+                        timeout=30) or clicked_b
                     try:
                         app.wait(
                             lambda: (self.state_field(app, "title_active") == "B.txt"
@@ -1680,19 +1715,25 @@ class Harness:
             ad = self.work / "ad-v07b"
             self.inject_session(ad, [b], active=0)
             with self.launch(ad) as app:
-                ok_load = app.wait_loaded("same_len.txt", timeout=30)
+                ok_load = app.wait_loaded("same_len.txt", timeout=75)
                 edited = self.replace_all_ui(app, "abcd", "mine")
                 b.write_bytes(b"WXYZ\n")
-                app.press("保存", timeout=6)
-                c1 = self.wait_state(app, "conflict_open", lambda v: v is True, timeout=25)
+                c1 = self.press_until(
+                    app, "保存",
+                    lambda: self.state_field(app, "conflict_open") is True,
+                    timeout=45, tries=4, per_try=12.0,
+                )
                 b_ok = b.read_bytes() == b"WXYZ\n"
                 if c1:
                     self.click_any_button(app, "取消")
-                    self.wait_state(app, "conflict_open", lambda v: v is False, timeout=10)
+                    self.wait_state(app, "conflict_open", lambda v: v is False, timeout=15)
                     # Delete the target and try again.
                     b.unlink()
-                    app.press("保存", timeout=6)
-                    c2 = self.wait_state(app, "conflict_open", lambda v: v is True, timeout=25)
+                    c2 = self.press_until(
+                        app, "保存",
+                        lambda: self.state_field(app, "conflict_open") is True,
+                        timeout=45, tries=4, per_try=12.0,
+                    )
                     text = self.state_field(app, "conflict_text") or ""
                     self.click_any_button(app, "取消")
                 else:
@@ -1702,7 +1743,9 @@ class Harness:
                     fixed=(ok_load and edited and c1 and b_ok and c2
                            and not b.exists() and "target_missing" in str(text)),
                     baseline=False,
-                    detail=f"c1={c1} c2={c2} b_exists={b.exists()} text={text!r}",
+                    detail=(f"load={ok_load} edit={edited} b_ok={b_ok} "
+                            f"c1={c1} c2={c2} b_exists={b.exists()} text={text!r}"),
+                    obs={"console": app.console()[-700:]},
                 )
 
             # c) overwrite confirmation binds the stamp captured before the prompt.
@@ -1712,7 +1755,7 @@ class Harness:
             ad = self.work / "ad-v07c"
             self.inject_session(ad, [d], active=0)
             with self.launch(ad) as app:
-                ok_load = app.wait_loaded("source.txt", timeout=30)
+                ok_load = app.wait_loaded("source.txt", timeout=75)
                 edited = self.replace_all_ui(app, "alpha", "delta")
                 menu_ok = self.menu_until(
                     app, "文件", "另存为…",
@@ -2704,6 +2747,7 @@ class Harness:
             env = os.environ.copy()
             env["AUTO_BIN"] = AUTO_DEFAULT
             env["AUTO_RENDER"] = self.args.render
+            env["AUTO_AV_CACHE_DIR"] = str(self.av_cache)
             ui = _ui_tool()
             if ui:
                 env["AUTO_UI_TOOL_BIN"] = ui
