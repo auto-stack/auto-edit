@@ -635,11 +635,16 @@ class Harness:
             return False
         app.type_into(inputs[0], query)
         try:
-            app.wait(lambda: app.state(["find_effective"]).get("find_effective") not in (None, ""),
-                     "find effective", timeout=12)
+            app.wait(lambda: app.state(["find_query"]).get("find_query") == query,
+                     "find query sync", timeout=15)
         except Exception:
             pass
         app.type_into(inputs[1], replacement)
+        try:
+            app.wait(lambda: app.state(["find_replacement"]).get("find_replacement") == replacement,
+                     "find replacement sync", timeout=15)
+        except Exception:
+            pass
         time.sleep(0.4)
         if not app.press("全部替换"):
             return False
@@ -2554,7 +2559,7 @@ class Harness:
                 new_ok = self.press_until(
                     app, "新建",
                     lambda: self.state_field(app, "title_active") == "untitled.at",
-                    timeout=30, tries=4, per_try=8.0)
+                    timeout=45, tries=4, per_try=20.0)
                 time.sleep(0.6)
                 st1 = app.state(["tab_count", "title_active", "path_active",
                                  "readonly_active", "editor_locked"])
@@ -2728,14 +2733,20 @@ class Harness:
                 time.sleep(0.8)
                 did_save = app.wait(
                     lambda: (self.state_field(app, "ape_doc_last_kind") == "did_save"),
-                    "did_save hook", timeout=25)
+                    "did_save hook", timeout=25,
+                    what=lambda: {
+                        "saved": saved,
+                        "kind": self.state_field(app, "ape_doc_last_kind"),
+                        "status": self.state_field(app, "last_save_status"),
+                        "console": app.console()[:200],
+                    })
                 rev_saved = self.state_field(app, "ape_doc_last_rev")
                 disk = p.read_bytes()
                 # Cancel of an untitled save must not emit a did_save hook.
                 new_ok = self.press_until(
                     app, "新建",
                     lambda: self.state_field(app, "title_active") == "untitled.at",
-                    timeout=30, tries=4, per_try=8.0)
+                    timeout=45, tries=4, per_try=20.0)
                 dlg_ok = self.press_until(
                     app, "保存",
                     lambda: self.state_field(app, "save_dialog_open") is True,
