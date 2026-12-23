@@ -2181,24 +2181,31 @@ class Harness:
             with self.launch(ad) as app:
                 ok_load = app.wait_loaded("large_1m.txt", timeout=40)
                 st0 = app.state(["loaded_bytes", "title_active", "readonly_active"])
-                # Event entries carry a per-byte VM step budget, so a
-                # full-text ReplaceAll is guarded on >1MiB documents; assert
-                # the guard is explicit (no silent failure) and edit through
-                # the checked incremental path instead.
-                self.replace_all_ui(app, "HEADMARK", "EDITED!!")
-                guard_msg = app.wait_console("replace: blocked (document over 1 MiB", timeout=10)
-                big_hint = self.state_field(app, "big_hint") or ""
+                # PLAN-035 (M6): ReplaceAll executes host-side without VM
+                # full-text roundtrip, so >1MiB documents succeed in one undo step.
+                replaced = self.replace_all_ui(app, "HEADMARK", "EDITED!!")
+                cnt_ok = app.wait_console("replace all: 1 处", timeout=15)
                 saved = app.press_console_until(app, "保存", "saved:", timeout=40)
-                time.sleep(0.8)
-                got = p.read_bytes()
+                time.sleep(0.6)
+                expected_edited = data.replace(b"HEADMARK", b"EDITED!!")
+                got_edited = p.read_bytes()
+                undone = app.menu("编辑", "撤销", timeout=15)
+                time.sleep(0.6)
+                before_s2 = app.console().count("saved:")
+                saved2 = self.save_via_toolbar(app)
+                app.wait_count_console("saved:", before_s2, timeout=40)
+                time.sleep(0.6)
+                got_undone = p.read_bytes()
                 self.check(
-                    "V-04a >1MiB document loads/saves byte-exactly; full-text replace is guarded",
+                    "V-04a >1MiB document replaces host-side, saves, and undoes byte-exactly",
                     fixed=(ok_load and st0.get("loaded_bytes") == len(data)
-                           and guard_msg and "1 MiB" in big_hint and saved and got == data),
+                           and replaced and cnt_ok and saved and got_edited == expected_edited
+                           and undone and saved2 and got_undone == data),
                     baseline=False,
-                    detail=(f"load={ok_load} st0={st0} guard={guard_msg}/{big_hint[:30]!r} saved={saved} "
-                            f"len={len(got)} exp_len={len(data)} same={got == data}"),
-                    obs={"console": app.console()[-700:]},
+                    detail=(f"load={ok_load} st0={st0} replaced={replaced}/{cnt_ok} "
+                            f"saved={saved}/{got_edited == expected_edited} "
+                            f"undo={undone}/{saved2}/{got_undone == data}"),
+                    obs={"console": app.console()[:700]},
                 )
             # Host-level provider/stale/rejection matrix runs directly in
             # auto-ui (also exercised by full suite via cargo below).

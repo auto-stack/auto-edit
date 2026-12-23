@@ -287,6 +287,22 @@ store EditorStore {
         var find_word bool = false
         var find_regex bool = false
         var find_effective str = ""
+        // PLAN-035 (M6): single-file search/goto/replace session state.
+        var find_count int = 0
+        var find_index int = 0
+        var find_status_text str = ""
+        var find_error str = ""
+        var find_notice str = ""
+        var find_wrapped bool = false
+        var find_selection_only bool = false
+        var find_scope_valid bool = false
+        var find_scope_coverage str = "full"
+        var find_query_gen int = 0
+        var find_req_seq int = 0
+        var find_last_applied_req int = 0
+        var goto_open bool = false
+        var goto_input str = ""
+        var goto_error str = ""
         // PLAN-009 T-04: find-in-files 结果态（FindResultsPanel 组件 state
         // 断言面；fif_results = back search_files JSON 经 json.to_value
         // 解包的条目数组 {file,line,preview}）。
@@ -581,10 +597,13 @@ store EditorStore {
         // 菜单共用；计划 msg 清单的必要扩——开合需显式入口）；FindNext=
         // 下一处；FindClose=关栏清搜索态。
         FindInput(str), FindReplaceInput(str),
-        FindToggleCase, FindToggleWord, FindToggleRegex,
-        SyncFindEffective, FindOpen, FindReplaceOpen, FindNext, FindClose,
-        // PLAN-009 T-03: 全部替换（检测器白名单第三件显式全文操作）。
-        ReplaceAllRequest,
+        FindToggleCase, FindToggleWord, FindToggleRegex, FindToggleSelection,
+        SyncFindEffective, FindApplyResponse(str, int, int, int, str),
+        FindSendQuery(str, bool), FindOpen, FindReplaceOpen,
+        FindNext, FindPrev, FindClose,
+        GotoOpen, GotoInput(str), GotoConfirm, GotoClose, ActEscape,
+        // PLAN-035: host-side single-match and replace-all (no VM full-text read).
+        ReplaceCurrent, ReplaceAllRequest,
         // PLAN-009 T-04: find-in-files 面板开合 + 搜索（back search_files）。
         FifOpen, FifClose, FifSearch, FifResultClick(int),
         // PLAN-010 T-01: 会话落盘收口 helper（内部——五挂点 OpenPath/
@@ -1075,6 +1094,14 @@ store EditorStore {
                     }
                     store.SyncCursor(.tabs[i].key)
                     store.SyncByteMeta()
+                    if .find_open {
+                        if .tabs[i].state == "ready" {
+                            .find_query_gen = .find_query_gen + 1
+                            .find_error = ""
+                            .find_notice = ""
+                            store.FindSendQuery("open", false)
+                        }
+                    }
                     store.SessionSave()
                 }
                 .console = console_lines()
@@ -1467,6 +1494,14 @@ store EditorStore {
                     .line = 1
                     .col = 1
                     .sel = 0
+                    .find_count = 0
+                    .find_index = 0
+                    .find_status_text = ""
+                    .find_error = ""
+                    .find_notice = ""
+                    .find_wrapped = false
+                    .find_scope_valid = false
+                    .find_scope_coverage = "full"
                     store.SyncByteMeta()
                     store.SessionSave()
                 }
@@ -1971,12 +2006,10 @@ store EditorStore {
             .eol_confirm_target = ""
         }
 
-        // ---- PLAN-009 T-01: 查找链（拼装协议=T-00 决策记录）----
-        // effective pattern 拼装收口（单一事实源）：find_query + 三开关 →
-        // find_effective。拼装序：字面模式先转义（regex_escape 14 元字符）
-        // → 大小写敏感前缀 `(?-i)`（内联覆盖内核 builder
-        // case_insensitive(true)，T-00② 正案）→ 整词首尾 `\b` 锚。
-        // 空 query → 空串（内核语义=清搜索态，高亮熄灭）。
+        // ---- PLAN-009 T-01 + PLAN-035: 查找/定位/安全替换链 ----
+        // `find_effective` retained for FifSearch / T13.1 compatibility;
+        // single-file search/highlight/first-jump/replace go solely through
+        // `code_editor_search`.
         .SyncFindEffective -> {
             var p str = ""
             if .find_query != "" {
@@ -1995,11 +2028,152 @@ store EditorStore {
             .find_effective = p
         }
 
-        // 输入行（T-00④ 定案：vm 轨 input 派发=键入文本作 handler 首参，
-        // handler 显式赋值——框架写回对 store 子树字段不适用）。
+        // Apply a checked host search/replace response if it matches the
+        // expected request & document identity.
+        .FindApplyResponse(raw, expect_doc, expect_gen, expect_req, action) -> {
+            let v = json.to_value(raw)
+            let r_doc int = v.doc_id ?? 0
+            let r_gen int = v.gen ?? 0
+            let r_req_s str = v.request_id ?? ""
+            var req_match bool = true
+            if r_req_s != "" {
+                if r_req_s != expect_req.str() {
+                    req_match = false
+                }
+            }
+            if req_match && expect_req >= .find_last_applied_req {
+                .find_last_applied_req = expect_req
+                let status str = v.status ?? ""
+                let code str = v.code ?? ""
+                let msg str = v.message ?? ""
+                let cnt int = v.count ?? 0
+                let idx int = v.index ?? 0
+                let wrapped bool = v.wrapped ?? false
+                let cov str = v.scope_coverage ?? "full"
+                let svalid bool = v.selection_scope_valid ?? false
+                let is_active_doc bool = .tab >= 0 && .tab < .tab_count && .tabs[.tab].doc_id == expect_doc && .tabs[.tab].gen == expect_gen && r_doc == expect_doc && r_gen == expect_gen
+                if is_active_doc {
+                    .find_count = cnt
+                    .find_index = idx
+                    .find_wrapped = wrapped
+                    .find_scope_coverage = cov
+                    .find_scope_valid = svalid
+                    let cl int = v.cursor_line ?? 0
+                    if cl > 0 {
+                        .line = cl
+                        .col = v.cursor_col ?? .col
+                        .sel = v.sel_len ?? .sel
+                        .tabs[.tab].cline = .line
+                        .tabs[.tab].ccol = .col
+                    }
+                    if status == "rejected" {
+                        .find_error = msg
+                        if .find_error == "" {
+                            .find_error = code
+                        }
+                        .find_notice = ""
+                        .find_status_text = "错误"
+                    } else {
+                        .find_error = ""
+                        if .find_query == "" {
+                            .find_status_text = ""
+                        } else {
+                            if cnt == 0 {
+                                .find_status_text = "无匹配"
+                            } else {
+                                var st str = idx.str() + "/" + cnt.str()
+                                if cov == "window" {
+                                    st = st + " (局部)"
+                                }
+                                if cov == "selection" {
+                                    st = st + " (选区)"
+                                }
+                                if wrapped {
+                                    st = st + " 已回绕"
+                                }
+                                .find_status_text = st
+                            }
+                        }
+                        if status == "relocated" {
+                            .find_notice = "光标已移动，已重新定位，请确认后再替换"
+                        } else {
+                            .find_notice = ""
+                        }
+                    }
+                }
+                if action == "replace_current" || action == "replace_all" {
+                    let replaced int = v.replaced ?? 0
+                    // Locate the owning tab strictly by (doc_id, gen).
+                    var t_idx int = -1
+                    var k int = 0
+                    while k < .tabs.len() {
+                        if .tabs[k].doc_id == expect_doc && .tabs[k].gen == expect_gen {
+                            t_idx = k
+                        }
+                        k = k + 1
+                    }
+                    if status == "ok" && replaced > 0 && t_idx >= 0 {
+                        let tkey str = .tabs[t_idx].key
+                        code_editor_delta(tkey)
+                        .tabs[t_idx].dirty = true
+                        .tabs[t_idx].draft_pending = true
+                        .draft_dirty_any = true
+                        .draft_tick = 2
+                        store.DiffBufLiveMark(t_idx)
+                        if .tab == t_idx {
+                            store.ApeDocDidChange()
+                        }
+                        if action == "replace_all" {
+                            console_log("replace all: " + replaced.str() + " 处")
+                        } else {
+                            console_log("replace: " + replaced.str() + " 处")
+                        }
+                    } else {
+                        if status == "no_change" {
+                            if action == "replace_all" {
+                                console_log("replace all: 0 matches")
+                            } else {
+                                console_log("replace: 0 matches")
+                            }
+                        } else {
+                            if status == "relocated" {
+                                console_log("replace: relocated (confirm required)")
+                            } else {
+                                if status == "rejected" {
+                                    if code == "protected_large" || code == "unsupported_paged" || code == "output_limit_exceeded" {
+                                        if is_active_doc {
+                                            .big_hint = "保护阈值/分页：替换已拦截（" + code + "）"
+                                        }
+                                    }
+                                    console_log("replace: blocked (" + code + " — " + msg + ")")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        .FindSendQuery(action, reanchor) -> {
+            if .tab_count > 0 && .tab >= 0 && .tab < .tab_count {
+                if .tabs[.tab].kind == "file" {
+                    let key str = .tabs[.tab].key
+                    let doc_id int = .tabs[.tab].doc_id
+                    let gen int = .tabs[.tab].gen
+                    .find_req_seq = .find_req_seq + 1
+                    let reqid int = .find_req_seq
+                    let req str = "{\"v\":1,\"action\":\"" + json_escape(action) + "\",\"request_id\":" + reqid.str() + ",\"doc_id\":" + doc_id.str() + ",\"gen\":" + gen.str() + ",\"query_gen\":" + .find_query_gen.str() + ",\"query\":\"" + json_escape(.find_query) + "\",\"case_sensitive\":" + jbool(.find_case) + ",\"whole_word\":" + jbool(.find_word) + ",\"regex\":" + jbool(.find_regex) + ",\"selection_only\":" + jbool(.find_selection_only) + ",\"reanchor_selection\":" + jbool(reanchor) + "}"
+                    let raw str = code_editor_search(key, req)
+                    store.FindApplyResponse(raw, doc_id, gen, reqid, action)
+                }
+            }
+        }
+
         .FindInput(q) -> {
             .find_query = q
+            .find_query_gen = .find_query_gen + 1
             store.SyncFindEffective()
+            store.FindSendQuery("query", false)
             .console = console_lines()
         }
         .FindReplaceInput(r) -> {
@@ -2007,52 +2181,166 @@ store EditorStore {
             .console = console_lines()
         }
 
-        // 三开关（重算 effective；T-02 按钮双分支 variant 切换）。
         .FindToggleCase -> {
             .find_case = !.find_case
+            .find_query_gen = .find_query_gen + 1
             store.SyncFindEffective()
+            store.FindSendQuery("query", false)
             .console = console_lines()
         }
         .FindToggleWord -> {
             .find_word = !.find_word
+            .find_query_gen = .find_query_gen + 1
             store.SyncFindEffective()
+            store.FindSendQuery("query", false)
             .console = console_lines()
         }
         .FindToggleRegex -> {
             .find_regex = !.find_regex
+            .find_query_gen = .find_query_gen + 1
             store.SyncFindEffective()
+            store.FindSendQuery("query", false)
+            .console = console_lines()
+        }
+        .FindToggleSelection -> {
+            .find_selection_only = !.find_selection_only
+            .find_query_gen = .find_query_gen + 1
+            store.FindSendQuery("query", false)
             .console = console_lines()
         }
 
-        // 栏开启（Ctrl+F/Ctrl+H/菜单三源共用）。
         .FindOpen -> {
+            .goto_open = false
             .find_open = true
+            .find_query_gen = .find_query_gen + 1
+            .find_error = ""
+            .find_notice = ""
+            store.SyncFindEffective()
+            store.FindSendQuery("open", true)
             .console = console_lines()
         }
         .FindReplaceOpen -> {
+            .goto_open = false
             .find_open = true
             .find_replace_mode = true
+            .find_query_gen = .find_query_gen + 1
+            .find_error = ""
+            .find_notice = ""
+            store.SyncFindEffective()
+            store.FindSendQuery("open", true)
             .console = console_lines()
         }
 
-        // 下一处（按钮/F3）：内核 find_next（光标后下一处、回绕、选区、
-        // 滚动入视）；tab 门 + 空 effective 门（无 query 零动作）。
         .FindNext -> {
-            if .tab_count > 0 {
-                if .find_effective != "" {
-                    code_editor_find(.active_key)
-                    store.SyncCursor(.active_key)
+            if .tab_count > 0 && .tab >= 0 && .tab < .tab_count && .find_query != "" {
+                let key str = .tabs[.tab].key
+                let doc_id int = .tabs[.tab].doc_id
+                let gen int = .tabs[.tab].gen
+                .find_req_seq = .find_req_seq + 1
+                let reqid int = .find_req_seq
+                let req str = "{\"v\":1,\"action\":\"navigate\",\"direction\":\"next\",\"request_id\":" + reqid.str() + ",\"doc_id\":" + doc_id.str() + ",\"gen\":" + gen.str() + ",\"query_gen\":" + .find_query_gen.str() + ",\"query\":\"" + json_escape(.find_query) + "\",\"case_sensitive\":" + jbool(.find_case) + ",\"whole_word\":" + jbool(.find_word) + ",\"regex\":" + jbool(.find_regex) + ",\"selection_only\":" + jbool(.find_selection_only) + "}"
+                let raw str = code_editor_search(key, req)
+                store.FindApplyResponse(raw, doc_id, gen, reqid, "navigate")
+            }
+            .console = console_lines()
+        }
+
+        .FindPrev -> {
+            if .tab_count > 0 && .tab >= 0 && .tab < .tab_count && .find_query != "" {
+                let key str = .tabs[.tab].key
+                let doc_id int = .tabs[.tab].doc_id
+                let gen int = .tabs[.tab].gen
+                .find_req_seq = .find_req_seq + 1
+                let reqid int = .find_req_seq
+                let req str = "{\"v\":1,\"action\":\"navigate\",\"direction\":\"prev\",\"request_id\":" + reqid.str() + ",\"doc_id\":" + doc_id.str() + ",\"gen\":" + gen.str() + ",\"query_gen\":" + .find_query_gen.str() + ",\"query\":\"" + json_escape(.find_query) + "\",\"case_sensitive\":" + jbool(.find_case) + ",\"whole_word\":" + jbool(.find_word) + ",\"regex\":" + jbool(.find_regex) + ",\"selection_only\":" + jbool(.find_selection_only) + "}"
+                let raw str = code_editor_search(key, req)
+                store.FindApplyResponse(raw, doc_id, gen, reqid, "navigate")
+            }
+            .console = console_lines()
+        }
+
+        .FindClose -> {
+            .find_open = false
+            .find_replace_mode = false
+            .find_effective = ""
+            .find_count = 0
+            .find_index = 0
+            .find_status_text = ""
+            .find_error = ""
+            .find_notice = ""
+            .find_wrapped = false
+            .find_scope_valid = false
+            .find_scope_coverage = "full"
+            .find_query_gen = .find_query_gen + 1
+            if .tab_count > 0 && .tab >= 0 && .tab < .tab_count {
+                if .tabs[.tab].kind == "file" {
+                    let key str = .tabs[.tab].key
+                    let doc_id int = .tabs[.tab].doc_id
+                    let gen int = .tabs[.tab].gen
+                    let req str = "{\"v\":1,\"action\":\"clear\",\"doc_id\":" + doc_id.str() + ",\"gen\":" + gen.str() + "}"
+                    code_editor_search(key, req)
                 }
             }
             .console = console_lines()
         }
 
-        // 关栏（× 按钮）：清 effective=清内核搜索态（高亮熄灭）。
-        .FindClose -> {
-            .find_open = false
-            .find_replace_mode = false
-            .find_effective = ""
+        // ---- PLAN-035: 转到行/列（Ctrl+G）----
+        .GotoOpen -> {
+            .goto_open = true
+            .goto_error = ""
             .console = console_lines()
+        }
+        .GotoInput(v) -> {
+            .goto_input = v
+            .goto_error = ""
+        }
+        .GotoClose -> {
+            .goto_open = false
+            .goto_error = ""
+            .console = console_lines()
+        }
+        .GotoConfirm -> {
+            if .tab_count > 0 && .tab >= 0 && .tab < .tab_count && .tabs[.tab].kind == "file" {
+                let key str = .tabs[.tab].key
+                let doc_id int = .tabs[.tab].doc_id
+                let gen int = .tabs[.tab].gen
+                .find_req_seq = .find_req_seq + 1
+                let reqid int = .find_req_seq
+                let req str = "{\"v\":1,\"action\":\"goto\",\"request_id\":" + reqid.str() + ",\"doc_id\":" + doc_id.str() + ",\"gen\":" + gen.str() + ",\"target\":\"" + json_escape(.goto_input) + "\"}"
+                let raw str = code_editor_search(key, req)
+                let v = json.to_value(raw)
+                let st str = v.status ?? ""
+                if st == "ok" {
+                    .line = v.cursor_line ?? .line
+                    .col = v.cursor_col ?? .col
+                    .sel = v.sel_len ?? 0
+                    .tabs[.tab].cline = .line
+                    .tabs[.tab].ccol = .col
+                    .goto_open = false
+                    .goto_error = ""
+                } else {
+                    .goto_error = v.message ?? "跳转失败"
+                }
+            }
+            .console = console_lines()
+        }
+
+        // Unified Escape priority: modal dialogs > goto bar > find bar > diff view.
+        .ActEscape -> {
+            let modal_open bool = .confirm_open || .quit_confirm_open || .eol_confirm_open || .dir_confirm_open || .overwrite_confirm_open || .conflict_open || .file_dialog_open || .diff_b_dialog_open || .save_dialog_open
+            if !modal_open {
+                if .goto_open {
+                    store.GotoClose()
+                } else {
+                    if .find_open {
+                        store.FindClose()
+                    } else {
+                        if .diff_open {
+                            store.DiffClose()
+                        }
+                    }
+                }
+            }
         }
 
         // ---- PLAN-009 T-04: find-in-files 面板开合（搜索本体 FifSearch
@@ -2075,13 +2363,23 @@ store EditorStore {
         // 规避面）。空 effective/未载 workspace 零动作。
         .FifSearch -> {
             if .fif_open {
-                if .find_effective != "" {
+                if .find_query != "" {
                     if .ws_dir != "" {
-                        // json.to_value 内联包裹（vue 转译吸收=JSON.parse
-                        // 无注解 any——中间 typed str 层会让 string 类型
-                        // 传染字段访问，vue build TS2339，T-06 实勘教训；
-                        // ProbeByteMeta 同款内联先例）。
-                        let v = json.to_value(search_files(.ws_dir, .find_effective, 500).wait)
+                        // Explicit case flag + non-capturing whole-word anchor so
+                        // `(alpha)` stays case-insensitive and `foo|bar` stays bounded.
+                        var fp str = .find_query
+                        if !.find_regex {
+                            fp = regex_escape(fp)
+                        }
+                        if .find_word {
+                            fp = "\\b(?:" + fp + ")\\b"
+                        }
+                        if .find_case {
+                            fp = "(?-i)" + fp
+                        } else {
+                            fp = "(?i)" + fp
+                        }
+                        let v = json.to_value(search_files(.ws_dir, fp, 500).wait)
                         .fif_results = v.results ?? []
                         .fif_count = v.count ?? 0
                         .fif_truncated = v.truncated ?? false
@@ -2139,45 +2437,69 @@ store EditorStore {
         // PLAN-034：事件入口的 VM 步数预算按字符串字节计费，正文装载
         // ≥1 MiB 时光 code_editor_text 读出一步就超预算（入口报 InstrSteps、
         // 静默零替换）。与 big 护栏同形显式拦截。
-        .ReplaceAllRequest -> {
-            if .tab_count > 0 {
+        // ---- PLAN-035 (M6): 宿主侧安全替换（零 VM 全文往返、无 1 MiB 限制）----
+        .ReplaceCurrent -> {
+            if .tab_count > 0 && .tab >= 0 && .tab < .tab_count {
                 if .tabs[.tab].big {
-                    .big_hint = "大文件：全部替换已拦截（全文命令护栏）"
-                    console_log("replace: blocked (big file — 全文命令护栏；全文读出+回写不进入大文件域，直写/分块端点=upstream §16)")
+                    .big_hint = "大文件：替换已拦截（全文命令护栏）"
+                    console_log("replace: blocked (big file — 全文命令护栏)")
                 } else {
-                    if .loaded_bytes > 1048576 {
-                        .big_hint = "大文档：全部替换已拦截（正文超过 1 MiB，超出事件入口 VM 步数预算；请缩小范围或分块处理）"
-                        console_log("replace: blocked (document over 1 MiB — 事件入口 VM 步数预算；全文读出+回写不可行)")
-                    } else {
                     if .tabs[.tab].readonly {
                         console_log("replace: blocked (readonly tab)")
                     } else {
-                        if .find_effective != "" {
-                            let body str = code_editor_text(.active_key)
-                            // json.to_value 内联包裹（vue 转译吸收面，FifSearch
-                            // 同款；typed str 中间层=vue TS2339 根因）。
-                            let v = json.to_value(regex_replace(body, .find_effective, .find_replacement, true).wait)
-                            let out str = v.out ?? ""
-                            let count int = v.count ?? 0
-                            if count > 0 {
-                                code_editor_edit(.active_key, 0, body.len_bytes(), out)
-                                code_editor_delta(.active_key)
-                                .tabs[.tab].dirty = true
-                                .tabs[.tab].draft_pending = true
-                                .draft_dirty_any = true
-                                .draft_tick = 2
-                                store.SyncCursor(.active_key)
-                                // PLAN-017 T-03: live 预览标记（MCP 可驱动
-                                // 内容变更面——矩阵 15.23 驱动源）。
-                                store.DiffBufLiveMark(.tab)
-                                console_log("replace all: " + count.str() + " 处")
-                            } else {
-                                console_log("replace all: 0 matches")
-                            }
+                        if .tabs[.tab].state != "ready" || .tabs[.tab].kind != "file" {
+                            console_log("replace: blocked (document not ready)")
                         } else {
-                            console_log("replace all: empty query")
+                            if .find_query != "" {
+                                let key str = .tabs[.tab].key
+                                let doc_id int = .tabs[.tab].doc_id
+                                let gen int = .tabs[.tab].gen
+                                let st_raw str = code_editor_document_state(key)
+                                let stv = json.to_value(st_raw)
+                                let rev int = stv.revision ?? 0
+                                .find_req_seq = .find_req_seq + 1
+                                let reqid int = .find_req_seq
+                                let req str = "{\"v\":1,\"action\":\"replace_current\",\"request_id\":" + reqid.str() + ",\"doc_id\":" + doc_id.str() + ",\"gen\":" + gen.str() + ",\"expected_revision\":" + rev.str() + ",\"query_gen\":" + .find_query_gen.str() + ",\"query\":\"" + json_escape(.find_query) + "\",\"replacement\":\"" + json_escape(.find_replacement) + "\",\"case_sensitive\":" + jbool(.find_case) + ",\"whole_word\":" + jbool(.find_word) + ",\"regex\":" + jbool(.find_regex) + ",\"selection_only\":" + jbool(.find_selection_only) + "}"
+                                let raw str = code_editor_search(key, req)
+                                store.FindApplyResponse(raw, doc_id, gen, reqid, "replace_current")
+                            } else {
+                                console_log("replace: empty query")
+                            }
                         }
                     }
+                }
+            }
+            .console = console_lines()
+        }
+
+        .ReplaceAllRequest -> {
+            if .tab_count > 0 && .tab >= 0 && .tab < .tab_count {
+                if .tabs[.tab].big {
+                    .big_hint = "大文件：全部替换已拦截（全文命令护栏）"
+                    console_log("replace: blocked (big file — 全文命令护栏)")
+                } else {
+                    if .tabs[.tab].readonly {
+                        console_log("replace: blocked (readonly tab)")
+                    } else {
+                        if .tabs[.tab].state != "ready" || .tabs[.tab].kind != "file" {
+                            console_log("replace: blocked (document not ready)")
+                        } else {
+                            if .find_query != "" {
+                                let key str = .tabs[.tab].key
+                                let doc_id int = .tabs[.tab].doc_id
+                                let gen int = .tabs[.tab].gen
+                                let st_raw str = code_editor_document_state(key)
+                                let stv = json.to_value(st_raw)
+                                let rev int = stv.revision ?? 0
+                                .find_req_seq = .find_req_seq + 1
+                                let reqid int = .find_req_seq
+                                let req str = "{\"v\":1,\"action\":\"replace_all\",\"request_id\":" + reqid.str() + ",\"doc_id\":" + doc_id.str() + ",\"gen\":" + gen.str() + ",\"expected_revision\":" + rev.str() + ",\"query_gen\":" + .find_query_gen.str() + ",\"query\":\"" + json_escape(.find_query) + "\",\"replacement\":\"" + json_escape(.find_replacement) + "\",\"case_sensitive\":" + jbool(.find_case) + ",\"whole_word\":" + jbool(.find_word) + ",\"regex\":" + jbool(.find_regex) + ",\"selection_only\":" + jbool(.find_selection_only) + "}"
+                                let raw str = code_editor_search(key, req)
+                                store.FindApplyResponse(raw, doc_id, gen, reqid, "replace_all")
+                            } else {
+                                console_log("replace all: empty query")
+                            }
+                        }
                     }
                 }
             }

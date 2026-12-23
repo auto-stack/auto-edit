@@ -61,11 +61,13 @@ widget App {
         action (id: "edit.eol-crlf",      handler: .ActEolCrlf,    title: "转为 CRLF (Windows)")
         action (id: "edit.eol-lf",        handler: .ActEolLf,      title: "转为 LF (Unix)")
         action (id: "edit.eol-cr",        handler: .ActEolCr,      title: "转为 CR (Mac)")
-        // PLAN-009 T-02: 查找替换四命令（Ctrl+F 开栏 / Ctrl+H 开替换行 /
-        // F3 下一处 / Ctrl+Shift+F 跨文件查找）。
+        // PLAN-009 T-02 + PLAN-035: 查找/替换/定位命令。
         action (id: "edit.find",          handler: .ActFind,       title: "查找",   icon: "search",   shortcut: "Ctrl+F")
         action (id: "edit.replace",       handler: .ActReplace,    title: "替换…",  shortcut: "Ctrl+H")
         action (id: "edit.find-next",     handler: .FindNext,      title: "查找下一个", shortcut: "F3")
+        action (id: "edit.find-prev",     handler: .FindPrev,      title: "查找上一个", shortcut: "Shift+F3")
+        action (id: "edit.goto-line",     handler: .GotoOpen,      title: "转到行…", shortcut: "Ctrl+G")
+        action (id: "edit.escape",        handler: .ActEscape,     title: "关闭浮层", shortcut: "Escape")
         action (id: "search.find-in-files", handler: .FifOpen,     title: "跨文件查找", shortcut: "Ctrl+Shift+F")
         action (id: "view.console",    handler: .ActConsole,    title: "切换 Console", icon: "terminal", shortcut: "Ctrl+J",
                 checked_if: ".store.console_open")
@@ -80,7 +82,7 @@ widget App {
                 enabled_if: ".store.diff_open")
         action (id: "diff.prev",    handler: .DiffPrev,  title: "上一处差异", shortcut: "Shift+F7",
                 enabled_if: ".store.diff_open")
-        action (id: "diff.close",   handler: .DiffClose, title: "关闭比较", shortcut: "Escape",
+        action (id: "diff.close",   handler: .DiffClose, title: "关闭比较",
                 enabled_if: ".store.diff_open")
         // PLAN-015 T-02: 内联视图切换（diff 态工具栏钮同源；dir_mode 守卫
         // 在 handler——enabled_if 单条件已证面；v1 无快捷键）。
@@ -135,10 +137,12 @@ widget App {
                             menubar-item (title: "粘贴", icon: "clipboard") { onclick: .ActPaste }
                             menubar-item (title: "全选", shortcut: "Ctrl+A") { onclick: .ActSelectAll }
                             menubar-separator
-                            // PLAN-009 T-02: 查找替换入口（与 actions 快捷键同源）。
+                            // PLAN-009 T-02 + PLAN-035: 查找替换定位入口（与 actions 快捷键同源）。
                             menubar-item (title: "查找", icon: "search", shortcut: "Ctrl+F") { onclick: .ActFind }
                             menubar-item (title: "替换…", shortcut: "Ctrl+H") { onclick: .ActReplace }
                             menubar-item (title: "查找下一个", shortcut: "F3") { onclick: .FindNext }
+                            menubar-item (title: "查找上一个", shortcut: "Shift+F3") { onclick: .FindPrev }
+                            menubar-item (title: "转到行…", shortcut: "Ctrl+G") { onclick: .GotoOpen }
                             menubar-item (title: "跨文件查找", shortcut: "Ctrl+Shift+F") { onclick: .FifOpen }
                             menubar-separator
                             // PLAN-695 T-12: 行尾分组升级为 menubar-sub
@@ -311,11 +315,15 @@ widget App {
                     if .store.find_open {
                         col (style: "shrink-0 w-full bg-muted/10 border-b border-border") {
                             row (style: "h-9 items-center gap-1 px-2 shrink-0") {
-                                input {
+                                input (id: "find-query") {
                                     value: .store.find_query
                                     oninput: .FindInput
+                                    onenter: .FindNext
                                     placeholder: "查找"
                                     style: "h-7 flex-1 min-w-0 px-2 text-[12px]"
+                                }
+                                if .store.find_status_text != "" {
+                                    text .store.find_status_text { style: "text-[11px] text-muted-foreground px-1 shrink-0" }
                                 }
                                 if .store.find_case {
                                     button (text: "Aa", variant: "outline") { onclick: .FindToggleCase
@@ -341,6 +349,16 @@ widget App {
                                     button (text: ".*", variant: "text") { onclick: .FindToggleRegex
                                         style: "h-6 px-2 text-[11px] text-muted-foreground" }
                                 }
+                                if .store.find_selection_only {
+                                    button (text: "仅选区", variant: "outline") { onclick: .FindToggleSelection
+                                        style: "h-6 px-2 text-[11px]" }
+                                }
+                                if !.store.find_selection_only {
+                                    button (text: "仅选区", variant: "text") { onclick: .FindToggleSelection
+                                        style: "h-6 px-2 text-[11px] text-muted-foreground" }
+                                }
+                                button (text: "上一处", variant: "text") { onclick: .FindPrev
+                                    style: "h-6 px-2 text-[11px] text-muted-foreground" }
                                 button (text: "下一处", variant: "text") { onclick: .FindNext
                                     style: "h-6 px-2 text-[11px] text-muted-foreground" }
                                 button (variant: "text") {
@@ -352,17 +370,52 @@ widget App {
                             // 替换行（Ctrl+H 展开）。
                             if .store.find_replace_mode {
                                 row (style: "h-9 items-center gap-1 px-2 shrink-0") {
-                                    input {
+                                    input (id: "find-replacement") {
                                         value: .store.find_replacement
                                         oninput: .FindReplaceInput
+                                        onenter: .ReplaceCurrent
                                         placeholder: "替换为"
                                         style: "h-7 flex-1 min-w-0 px-2 text-[12px]"
                                     }
-                                    // PLAN-009 T-03: 全部替换（readonly 拦截
-                                    // + 计数反馈在 store handler）。
+                                    button (text: "替换", variant: "outline") { onclick: .ReplaceCurrent
+                                        style: "h-6 px-2 text-[11px]" }
                                     button (text: "全部替换", variant: "outline") { onclick: .ReplaceAllRequest
                                         style: "h-6 px-2 text-[11px]" }
                                 }
+                            }
+                            if .store.find_error != "" {
+                                row (style: "h-6 items-center px-2 shrink-0") {
+                                    text .store.find_error { style: "text-[11px] text-red-400" }
+                                }
+                            }
+                            if .store.find_notice != "" {
+                                row (style: "h-6 items-center px-2 shrink-0") {
+                                    text .store.find_notice { style: "text-[11px] text-amber-400" }
+                                }
+                            }
+                        }
+                    }
+
+                    // PLAN-035: 转到行/列栏（Ctrl+G）。
+                    if .store.goto_open {
+                        row (style: "h-9 items-center gap-1 px-2 shrink-0 w-full bg-muted/10 border-b border-border") {
+                            text "转到" { style: "text-[11px] text-muted-foreground shrink-0" }
+                            input (id: "goto-input") {
+                                value: .store.goto_input
+                                oninput: .GotoInput
+                                onenter: .GotoConfirm
+                                placeholder: "行 或 行:列"
+                                style: "h-7 w-48 px-2 text-[12px]"
+                            }
+                            button (text: "跳转", variant: "outline") { onclick: .GotoConfirm
+                                style: "h-6 px-2 text-[11px]" }
+                            if .store.goto_error != "" {
+                                text .store.goto_error { style: "text-[11px] text-red-400 px-1" }
+                            }
+                            button (variant: "text") {
+                                icon (name: "x", style: "h-3 w-3 text-muted-foreground") {}
+                                onclick: .GotoClose
+                                style: "h-6 w-6 px-0 py-0 ml-auto"
                             }
                         }
                     }
@@ -824,9 +877,8 @@ widget App {
                                 // :1921）。
                                 code_editor (key: t.key, lang: .store.lang_active, wrap: false, readonly: .store.editor_locked, style: "flex-1 w-full") {
                                     content: t.src
-                                    // PLAN-009 T-02: 查找高亮接线（Ident 绑定，
-                                    // T-00① 正案；live diff + 非空首跳）。
-                                    search: .store.find_effective
+                                    // PLAN-035: single first-jump owner is explicit
+                                    // `code_editor_search` (no `search:` prop binding).
                                     oninput: .SrcChanged(i)
                                     oncursor: .CursorMoved(i)
                                     oncontextmenu: .EditorCtx
@@ -1117,12 +1169,20 @@ widget App {
         .FindToggleCase -> { store.FindToggleCase() }
         .FindToggleWord -> { store.FindToggleWord() }
         .FindToggleRegex -> { store.FindToggleRegex() }
+        .FindToggleSelection -> { store.FindToggleSelection() }
         .FindNext -> { store.FindNext() }
+        .FindPrev -> { store.FindPrev() }
         .FindClose -> { store.FindClose() }
+        .GotoOpen -> { store.GotoOpen() }
+        .GotoInput(v) -> { store.GotoInput(v) }
+        .GotoConfirm -> { store.GotoConfirm() }
+        .GotoClose -> { store.GotoClose() }
+        .ActEscape -> { store.ActEscape() }
         .FifOpen -> { store.FifOpen() }
         .FifClose -> { store.FifClose() }
         .FifSearch -> { store.FifSearch() }
         .FifResultClick(i) -> { store.FifResultClick(i) }
+        .ReplaceCurrent -> { store.ReplaceCurrent() }
         .ReplaceAllRequest -> { store.ReplaceAllRequest() }
         // PLAN-010 T-03: 最近文件点击薄委托（裸循环索引载荷——根视图
         // for 内 button 的已证面，FifResultClick/TabActivate 同款）。
