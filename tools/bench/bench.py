@@ -99,8 +99,7 @@ STORE_FILE = "editor_store.at"
 # 重写同 EolConvert 形态，读出经 back regex_replace 端点，T-03 登记件；
 # 查找/下一处/find-in-files 路径零全文读——search prop 增量 diff 进内核
 # + back 行级流式，不受检测器影响）。
-ALLOWED_HANDLERS = {"ActSave", "QuitSaveClose", "WriteFidelity", "EolConvert",
-                    "ReplaceAllRequest"}
+ALLOWED_HANDLERS = {"EolConvert", "ReplaceAllRequest"}
 
 
 def _log(msg: str) -> None:
@@ -245,26 +244,121 @@ def run_app_tracked(env_extra: dict, want_markers: list[str],
 
 # ---------------------------------------------------------------- 全量读检测
 
-def _scan_store_handlers(text: str):
-    """yield (lineno, handler_name_or_None, line)——handler 归属按花括号深度。
+def _mask_at_source(text: str) -> list[str]:
+    """Mask comments and string/char literals, preserving line breaks.
 
-    头行形态兼认 `.Name -> {` 与带参 `.Name(arg, ..) -> {`（PLAN-008 修正：
-    白名单登记件 WriteFidelity/EolConvert 均为带参 handler，旧正则不认
-    参数组、整段误归 <顶层> 使登记失效——构造性红证的登记→绿腿暴露）。
+    PLAN-034 T-09/V-15: handler attribution must not be corrupted by braces,
+    comment markers or `code_editor_text` text inside comments/strings.
+    Returns one masked line per source line; code characters remain verbatim.
     """
+    nl = chr(10)
+    dq = chr(34)
+    sq = chr(39)
+    bs = chr(92)
+    slash = "/"
+    star = "*"
+    buf: list[str] = []
+    i, n = 0, len(text)
+    state = "code"  # code | line_comment | block_comment | string | char
+    quote = ""
+    while i < n:
+        c = text[i]
+        nxt = text[i + 1] if i + 1 < n else ""
+        if state == "code":
+            if c == slash and nxt == slash:
+                state = "line_comment"
+                buf.append("  ")
+                i += 2
+                continue
+            if c == slash and nxt == star:
+                state = "block_comment"
+                buf.append("  ")
+                i += 2
+                continue
+            if c == dq or c == sq:
+                state = "string" if c == dq else "char"
+                quote = c
+                buf.append(" ")
+                i += 1
+                continue
+            buf.append(c)
+            i += 1
+            continue
+        if state == "line_comment":
+            if c == nl:
+                state = "code"
+                buf.append(nl)
+            else:
+                buf.append(" ")
+            i += 1
+            continue
+        if state == "block_comment":
+            if c == star and nxt == slash:
+                state = "code"
+                buf.append("  ")
+                i += 2
+            elif c == nl:
+                buf.append(nl)
+                i += 1
+            else:
+                buf.append(" ")
+                i += 1
+            continue
+        # string / char literal
+        if c == bs and i + 1 < n:
+            buf.append(" " + nl if nxt == nl else "  ")
+            i += 2
+            continue
+        if c == quote:
+            state = "code"
+            buf.append(" ")
+            i += 1
+            continue
+        if c == nl:
+            # Unterminated literal: recover at newline (language is line based).
+            state = "code"
+            buf.append(nl)
+            i += 1
+            continue
+        buf.append(" ")
+        i += 1
+    return "".join(buf).split(nl)
+
+
+def _scan_store_handlers(text: str):
+    """yield (lineno, handler_name_or_None, masked_line, raw_line).
+
+    Handler ownership is tracked by brace depth over masked code so braces in
+    strings/comments and nested blocks cannot spill a read into another
+    handler (PLAN-034 V-15).  Header forms include `.Name -> {` and
+    `.Name(args) -> {`.
+    """
+    raw_lines = text.splitlines()
+    masked_lines = _mask_at_source(text)
+    while len(masked_lines) < len(raw_lines):
+        masked_lines.append("")
     cur, depth = None, 0
-    for i, line in enumerate(text.splitlines(), 1):
+    ws = " " + chr(9)
+    header_re = re.compile(
+        "^[" + ws + "]*" + re.escape(".") + "([A-Za-z0-9_]+)"
+        + "(" + re.escape("(") + "[^)]*" + re.escape(")") + ")?"
+        + "[" + ws + "]*->")
+    for i in range(len(raw_lines)):
+        raw = raw_lines[i]
+        code = masked_lines[i]
         if cur is None:
-            m = re.match(r"\s*\.(\w+)(\([^)]*\))?\s*->", line)
+            m = header_re.match(code)
             if m:
                 cur = m.group(1)
-                depth = line.count("{") - line.count("}")
-                yield i, cur, line
+                depth = code.count("{") - code.count("}")
+                yield i + 1, cur, code, raw
+                if depth <= 0:
+                    cur = None
                 continue
-            yield i, None, line
+            yield i + 1, None, code, raw
         else:
-            depth += line.count("{") - line.count("}")
-            yield i, cur, line
+            depth += code.count("{") - code.count("}")
+            yield i + 1, cur, code, raw
             if depth <= 0:
                 cur = None
 
@@ -272,10 +366,10 @@ def _scan_store_handlers(text: str):
 def check_full_read(project_root: Path) -> dict:
     """编辑路径全量读检测（战略 §5 代理指标三件之一）。
 
-    code_editor_text 的允许位 = editor_store.at 内登记的 save 上下文
-    handler（ActSave/QuitSaveClose 两 save 位 + WriteFidelity 保真回写
-    收口 + EolConvert 行尾转换命令——PLAN-008 白名单扩容，封闭集登记制
-    不变）；其余任何 front 文件/handler 出现即红。注释行不计。
+    `code_editor_text` 的允许位仅是显式全文命令 handler（EolConvert /
+    ReplaceAllRequest，封闭集登记制）；save 路径已迁受检流式保存，不再
+    白名单。其余任何 front 文件/handler 出现即红。注释与字符串内的文本
+    不计，handler 归属按屏蔽字面量后的花括号深度判定。
     """
     reds: list[str] = []
     greens: list[str] = []
@@ -283,35 +377,41 @@ def check_full_read(project_root: Path) -> dict:
     for path in sorted(front.glob("*.at")):
         text = path.read_text(encoding="utf-8", errors="replace")
         if path.name == STORE_FILE:
-            for i, handler, line in _scan_store_handlers(text):
-                s = line.strip()
-                if s.startswith("//") or "code_editor_text" not in s:
+            for i, handler, code, _raw in _scan_store_handlers(text):
+                if "code_editor_text" not in code:
                     continue
                 loc = f"{path.name}:{i} ({handler or '<顶层>'})"
                 (greens if handler in ALLOWED_HANDLERS else reds).append(loc)
         else:
-            for i, line in enumerate(text.splitlines(), 1):
-                s = line.strip()
-                if s.startswith("//") or "code_editor_text" not in s:
-                    continue
-                reds.append(f"{path.name}:{i} (<非 store 文件>)")
+            masked = _mask_at_source(text)
+            for i, code in enumerate(masked, 1):
+                if "code_editor_text" in code:
+                    reds.append(f"{path.name}:{i} (<非 store 文件>)")
     return {"status": "red" if reds else "green",
             "allowed": greens, "violations": reds}
 
 
-# 检测器构造性红证（AC-07）：镜像形态样例必须判红、save 位样例不误报。
-_RED_SAMPLE = """store Fake {
+# 检测器构造性红证（AC-07 / PLAN-034 V-15）：镜像形态样例必须判红、
+# 字符串/注释内花括号不破坏归属、合法显式操作样例不误报。
+_RED_SAMPLE = '''store Fake {
+    let top = code_editor_text("top")
     on {
-        .ActCut -> {
-            code_editor_cut("k")
-            .tabs[0].src = code_editor_text("k")
+        .DiffCompute -> {
+            let s = "}{ code_editor_text(fake) }"
+            // } code_editor_text("comment")
+            let x = "not code_editor_text() }"
+            code_editor_text("k")
+            if true {
+                code_editor_text("k")
+            }
         }
-        .ActSave -> {
-            write_text("p", code_editor_text("k"))
+        .EolConvert -> {
+            let body = code_editor_text(.active_key)
+            let after = "}" // } code_editor_text("ignored")
         }
     }
 }
-"""
+'''
 
 
 def _detector_selftest() -> bool:
@@ -321,13 +421,17 @@ def _detector_selftest() -> bool:
         front.mkdir(parents=True)
         (front / STORE_FILE).write_text(_RED_SAMPLE, encoding="utf-8")
         (front / "other.at").write_text(
-            '// 样例\nfn f() { let s = code_editor_text("k") }\n', encoding="utf-8")
+            '''// code_editor_text(k)
+fn f() { let s = "code_editor_text(x)" }
+fn g() { let s = code_editor_text(k) }
+''', encoding="utf-8")
         r = check_full_read(Path(td))
     ok = (r["status"] == "red"
-          and len(r["violations"]) == 2
-          and any("ActCut" in v for v in r["violations"])
+          and len(r["violations"]) == 4
+          and sum("DiffCompute" in v for v in r["violations"]) == 2
           and any("非 store" in v for v in r["violations"])
-          and len(r["allowed"]) == 1)
+          and len(r["allowed"]) == 1
+          and "EolConvert" in r["allowed"][0])
     _log(f"检测器红证自检：{'PASS' if ok else 'FAIL'} "
          f"(violations={r['violations']}, allowed={r['allowed']})")
     return ok

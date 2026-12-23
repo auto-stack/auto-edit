@@ -50,6 +50,32 @@ fn json_escape(s str) str {
     return out
 }
 
+// PLAN-034: JSON bool/helpers for checked host requests.
+fn jbool(b bool) str {
+    if b {
+        return "true"
+    }
+    return "false"
+}
+
+// Canonical path key for duplicate-document detection (separator/case/prefix).
+fn norm_path(p str) str {
+    var s str = p.replace("\\", "/")
+    while s.starts_with("//?/") {
+        s = "" + s.slice(4, s.len())
+    }
+    return s.lower()
+}
+
+fn stamp_obj(exists bool, is_file bool, len str, mtime str, ident str) str {
+    return "{\"exists\":" + jbool(exists) + ",\"is_file\":" + jbool(is_file) + ",\"len\":\"" + json_escape(len) + "\",\"mtime_ns\":\"" + json_escape(mtime) + "\",\"identity\":\"" + json_escape(ident) + "\"}"
+}
+
+fn doc_meta_json(doc_id int, gen int, path str) str {
+    return "{\"v\":1,\"doc_id\":" + doc_id.str() + ",\"gen\":" + gen.str() + ",\"path\":\"" + json_escape(path) + "\"}"
+}
+
+
 // PLAN-003 T-02: 数据面改道 back.api(013/015 裸函数直调形态)——vm merged
 // = 进程内 CALL;vm split / vue = HTTP。fs.*/File.* 内建自此退出 front
 // (vue 轨 ts_adapter 将其拦为 __vmOnly 抛错桩,拆 back 动机);fs.join 亦
@@ -76,8 +102,8 @@ store EditorStore {
         // 前向兼容位,docs/upstream §13)。种子 tab loaded=true(演示 tab
         // 即装即用,src 绑定承载正文)。
         var tabs list = [
-            {key: "tab-main", title: "main.at", path: "", kind: "file", plugin_tab_id: "", path_a: "", path_b: "", only_diff: false, dirty: false, bom: false, eol: "lf", readonly: false, loaded: true, cline: 1, ccol: 1, big: false, ro_reason: "", src: "// 预填文本显示测试 — 如果你看到这行字,说明正文渲染正常\nfn add(a int, b int) int {\n    return a + b\n}\n\n// 中文注释:你好世界\nprint(add(1, 2))\n"},
-            {key: "tab-util", title: "util.at", path: "", kind: "file", plugin_tab_id: "", path_a: "", path_b: "", only_diff: false, dirty: false, bom: false, eol: "lf", readonly: false, loaded: true, cline: 1, ccol: 1, big: false, ro_reason: "", src: "// 工具模块 — 每个 tab 的编辑状态独立保存\nfn greet(name str) str {\n    return \"hello \" + name\n}\n\nfn farewell(name str) str {\n    return \"bye \" + name\n}\n"},
+            {key: "tab-main", title: "main.at", path: "", kind: "file", plugin_tab_id: "", path_a: "", path_b: "", only_diff: false, dirty: false, bom: false, eol: "lf", readonly: false, loaded: true, cline: 1, ccol: 1, big: false, ro_reason: "", doc_id: 1, gen: 1, state: "ready", host_open: false, disk_exists: false, disk_is_file: false, disk_len: "", disk_mtime: "", disk_identity: "", disk_readonly: false, diverged: false, draft_id: "", draft_pending: false, src: "// 预填文本显示测试 — 如果你看到这行字,说明正文渲染正常\nfn add(a int, b int) int {\n    return a + b\n}\n\n// 中文注释:你好世界\nprint(add(1, 2))\n"},
+            {key: "tab-util", title: "util.at", path: "", kind: "file", plugin_tab_id: "", path_a: "", path_b: "", only_diff: false, dirty: false, bom: false, eol: "lf", readonly: false, loaded: true, cline: 1, ccol: 1, big: false, ro_reason: "", doc_id: 2, gen: 1, state: "ready", host_open: false, disk_exists: false, disk_is_file: false, disk_len: "", disk_mtime: "", disk_identity: "", disk_readonly: false, diverged: false, draft_id: "", draft_pending: false, src: "// 工具模块 — 每个 tab 的编辑状态独立保存\nfn greet(name str) str {\n    return \"hello \" + name\n}\n\nfn farewell(name str) str {\n    return \"bye \" + name\n}\n"},
         ]
         var active_key str = "tab-main"
         // 派生标量(索引镜像/空态判断/状态栏与矩阵断言面;结构变化时由
@@ -92,6 +118,56 @@ store EditorStore {
         // 见该 handler 头注)。loaded_bytes = 最近一次装载的字节数
         // (envelope total;src_active 退役后的矩阵内容到达观测面)。
         var load_key str = ""
+        var load_doc int = 0
+        var load_gen int = 0
+        var load_path str = ""
+        var load_seq int = 0
+        var next_doc_id int = 3
+        var next_req_id int = 1
+        // PLAN-034: interactive file dialogs + frozen request identity.
+        var file_dialog_open bool = false
+        var diff_b_dialog_open bool = false
+        var file_dialog_purpose str = ""
+        var diff_flow_a str = ""
+        var file_dialog_title str = "选择文件"
+        var fd_frozen_key str = ""
+        var fd_frozen_doc int = 0
+        var fd_frozen_gen int = 0
+        var fd_frozen_idx int = -1
+        var save_dialog_open bool = false
+        var save_dialog_default str = ""
+        var save_dialog_purpose str = ""
+        var save_dialog_title str = "选择保存位置"
+        // Pending save-as target confirmation (frozen target stamp).
+        var overwrite_confirm_open bool = false
+        var overwrite_confirm_path str = ""
+        var overwrite_confirm_text str = ""
+        var save_pending_path str = ""
+        var save_pending_exists bool = false
+        var save_pending_len str = ""
+        var save_pending_mtime str = ""
+        var save_pending_identity str = ""
+        // Save result of the most recent attempt (flows inspect it).
+        var last_save_status str = ""
+        var last_save_doc int = 0
+        var last_save_code str = ""
+        // Save conflict prompt.
+        var conflict_open bool = false
+        var conflict_text str = ""
+        var conflict_key str = ""
+        var conflict_doc int = 0
+        var conflict_gen int = 0
+        // Close/quit continuation flow.
+        var flow_kind str = ""
+        var flow_doc int = 0
+        var flow_key str = ""
+        var flow_idx int = -1
+        var quit_queue []int = []
+        var save_notice str = ""
+        var draft_warn str = ""
+        var draft_dirty_any bool = false
+        var draft_tick int = 0
+        var editor_locked bool = false
         var loaded_bytes int = 0
         // PLAN-008 T-01: BOM 前缀字符的运行期捕获位——语言面无 \u 转义、
         // 无码点→字符内建（T-00 勘定），探测窗命中 U+FEFF 时把首字符
@@ -169,6 +245,8 @@ store EditorStore {
         // Plan 420 P2: 关闭脏 tab 的确认弹层状态
         var confirm_open bool = false
         var confirm_idx int = -1
+        var confirm_doc int = 0
+        var confirm_gen int = 0
         // Plan 626 T-06: 退出/关窗确认弹层(窗口 X 与「退出」共用入口)。
         var quit_confirm_open bool = false
         // PLAN-618 T-06: 左侧文件浏览器树(TreeView 受控——页面持
@@ -465,7 +543,19 @@ store EditorStore {
         CloseTab(int), RemoveAt(int),
         ConfirmClose, ConfirmCancel, ConsoleClear, SyncCursor(str),
         EditorCtx(float, float), CtxClose, CtxCut, CtxCopy, CtxSelectAll,
-        ActNew, ActOpen, ActSave, ActQuit, ActUndo, ActRedo,
+        ActNew, ActOpen, ActSave, ActSaveAs, ActQuit, ActUndo, ActRedo,
+        // PLAN-034 M5 messages
+        ActivateAt(int), EnsureDocOpen(int), SaveToPath(int, str, str),
+        OpenAccepted(str), OpenCancelled, OpenError(str),
+        DiffBAccepted(str), DiffBCancelled, DiffBError(str),
+        SaveAccepted(str), SaveCancelled, SaveError(str),
+        OverwriteConfirmGo, OverwriteConfirmCancel,
+        ConflictCancel, ConflictSaveAs, ConflictReload,
+        ConfirmSaveClose, ConfirmDiscardCleanup,
+        QuitContinueFlow, AfterSaveSuccess,
+        DraftTick, DraftFlushAll, DraftBackupAt(int),
+        DraftDiscardAllAt(int), DraftDiscardUpto(int, int),
+        RestoreDrafts, ApeDocDidSaveFor(int),
         ActSelectAll, ActCut, ActCopy, ActPaste, ActConsole,
         ActSwitchTab, ActFold, ActAbout,
         TreeToggle(str), TreeSelect(str),
@@ -653,7 +743,9 @@ store EditorStore {
                                 if p != "" {
                                     if exists(p).wait {
                                         var knum int = seq + 1
-                                        .tabs.push({key: "tab-" + knum.str(), title: t.title ?? file_basename(p), path: p, kind: "file", plugin_tab_id: "", path_a: "", path_b: "", only_diff: false, dirty: false, bom: false, eol: "lf", readonly: false, loaded: false, cline: t.cline ?? 1, ccol: t.ccol ?? 1, big: false, ro_reason: "", src: ""})
+                                        .next_doc_id = .next_doc_id + 1
+                                        var ndid int = .next_doc_id
+                                        .tabs.push({key: "tab-" + knum.str(), title: t.title ?? file_basename(p), path: p, kind: "file", plugin_tab_id: "", path_a: "", path_b: "", only_diff: false, dirty: false, bom: false, eol: "lf", readonly: false, loaded: false, cline: t.cline ?? 1, ccol: t.ccol ?? 1, big: false, ro_reason: "", doc_id: ndid, gen: 1, state: "loading", host_open: false, disk_exists: false, disk_is_file: false, disk_len: "", disk_mtime: "", disk_identity: "", disk_readonly: false, diverged: false, draft_id: "", draft_pending: false, src: ""})
                                         if act == seq {
                                             want = seq
                                         }
@@ -676,9 +768,14 @@ store EditorStore {
                                 .line = 1
                                 .col = 1
                                 .sel = 0
-                                // 仅 active 装载（文件 tab 恒 loaded=false，
-                                // 视图实化后下轮 Tick 装载）。
+                                // 仅 active 装载（文件 tab 恒 loaded=false；
+                                // 冻结文档身份后下轮 Tick 装载）。
+                                store.EnsureDocOpen(want)
                                 .load_key = .tabs[want].key
+                                .load_doc = .tabs[want].doc_id
+                                .load_gen = .tabs[want].gen
+                                .load_path = .tabs[want].path
+                                .load_seq = .load_seq + 1
                                 store.SyncByteMeta()
                             } else {
                                 .tab = -1
@@ -710,6 +807,17 @@ store EditorStore {
                     }
                 }
             }
+            // PLAN-034: restore independent recovery drafts (workspace
+            // isolated). Fresh/restored active seed docs are adopted so save
+            // works without a load pass.
+            store.RestoreDrafts()
+            if .load_key == "" && .tab_count > 0 && .tab >= 0 && .tab < .tabs.len() {
+                if .tabs[.tab].state == "ready" {
+                    store.EnsureDocOpen(.tab)
+                    store.SyncByteMeta()
+                }
+            }
+            .console = console_lines()
         }
 
         // ---- 内部 helper：光标三元组读回 ----
@@ -735,6 +843,7 @@ store EditorStore {
             if .tab_count > 0 {
                 .bom_active = .tabs[.tab].bom
                 .readonly_active = .tabs[.tab].readonly
+                .editor_locked = .tabs[.tab].readonly || .tabs[.tab].state != "ready"
                 .big_active = .tabs[.tab].big
                 // PLAN-013 T-02: lang 绑定值（plain=旁路 syntect+零
                 // warm_language 语法面；hint 清零=提示与激活 tab 绑定）。
@@ -760,7 +869,20 @@ store EditorStore {
                 // 字段保持 "encoding"/"" 两态）。
                 var rl str = ""
                 if .readonly_active {
-                    rl = "只读(编码错误)"
+                    let rr str = .tabs[.tab].ro_reason
+                    if rr == "encoding" {
+                        rl = "只读(编码错误)"
+                    } else {
+                        if rr == "missing" {
+                            rl = "只读(文件缺失)"
+                        } else {
+                            if rr == "io" {
+                                rl = "只读(读取失败)"
+                            } else {
+                                rl = "只读"
+                            }
+                        }
+                    }
                 }
                 .readonly_label = rl
                 var e str = .tabs[.tab].eol
@@ -780,6 +902,7 @@ store EditorStore {
             } else {
                 .bom_active = false
                 .readonly_active = false
+                .editor_locked = true
                 .big_active = false
                 .readonly_label = ""
                 .eol_label = "LF"
@@ -900,33 +1023,65 @@ store EditorStore {
             } catch e {}
         }
 
-        .TabActivate(i) -> {
-            .tab = i
-            .active_key = .tabs[i].key
-            .title_active = .tabs[i].title
-            .path_active = .tabs[i].path
-            let k str = .tabs[i].kind
-            .active_tab_kind = k
-            if k == "plugin_tab" {
-                .active_plugin_tab_id = .tabs[i].plugin_tab_id
-                .plugin_tab_path_a = .tabs[i].path_a
-                .plugin_tab_path_b = .tabs[i].path_b
-                .plugin_tab_only_diff = .tabs[i].only_diff
-                store.PluginTabRefresh()
-                store.SessionSave()
-                .console = console_lines()
-            } else {
-                .active_plugin_tab_id = ""
-                if .tabs[i].loaded == false {
-                    if .tabs[i].path != "" {
-                        .load_key = .tabs[i].key
+        // PLAN-034: ensure the host-side managed document registration for
+        // tab i (idempotent; creates an empty core for new/untitled docs).
+        .EnsureDocOpen(i) -> {
+            if i >= 0 && i < .tabs.len() {
+                if .tabs[i].kind != "plugin_tab" {
+                    if .tabs[i].host_open == false {
+                        let mreq str = doc_meta_json(.tabs[i].doc_id, .tabs[i].gen, .tabs[i].path)
+                        let opened bool = code_editor_document_open(.tabs[i].key, mreq)
+                        if opened {
+                            .tabs[i].host_open = true
+                        }
                     }
                 }
-                store.SyncCursor(.tabs[i].key)
-                store.SyncByteMeta()
-                store.SessionSave()
+            }
+        }
+        // PLAN-034: single activation path. Every entry (tab click, close,
+        // Ctrl+D, tree, recent, fif, diff jump, task/lsp jump) goes through
+        // here; activation queues a load for a not-yet-loaded document with
+        // its frozen identity, and cancels any previous pending load.
+        .ActivateAt(i) -> {
+            if i >= 0 && i < .tabs.len() {
+                if .tabs[i].key != .active_key {
+                    if .draft_dirty_any {
+                        store.DraftFlushAll()
+                    }
+                }
+                .tab = i
+                .active_key = .tabs[i].key
+                .title_active = .tabs[i].title
+                .path_active = .tabs[i].path
+                let k str = .tabs[i].kind
+                .active_tab_kind = k
+                .load_key = ""
+                if k == "plugin_tab" {
+                    .active_plugin_tab_id = .tabs[i].plugin_tab_id
+                    .plugin_tab_path_a = .tabs[i].path_a
+                    .plugin_tab_path_b = .tabs[i].path_b
+                    .plugin_tab_only_diff = .tabs[i].only_diff
+                    store.PluginTabRefresh()
+                    store.SessionSave()
+                } else {
+                    .active_plugin_tab_id = ""
+                    store.EnsureDocOpen(i)
+                    if .tabs[i].state == "loading" && .tabs[i].path != "" {
+                        .load_key = .tabs[i].key
+                        .load_doc = .tabs[i].doc_id
+                        .load_gen = .tabs[i].gen
+                        .load_path = .tabs[i].path
+                        .load_seq = .load_seq + 1
+                    }
+                    store.SyncCursor(.tabs[i].key)
+                    store.SyncByteMeta()
+                    store.SessionSave()
+                }
                 .console = console_lines()
             }
+        }
+        .TabActivate(i) -> {
+            store.ActivateAt(i)
         }
         // Plan 428: 切换激活编辑器第 2 行 fn 块的折叠态并读回隐藏行数。
         .ActFold -> {
@@ -936,7 +1091,20 @@ store EditorStore {
         }
         .SrcChanged(i) -> {
             .edits = .edits + 1
-            .tabs[i].dirty = true
+            var ready_edit bool = true
+            if i >= 0 && i < .tabs.len() {
+                if .tabs[i].state != "ready" || .tabs[i].kind != "file" {
+                    ready_edit = false
+                }
+            } else {
+                ready_edit = false
+            }
+            if ready_edit {
+                .tabs[i].dirty = true
+                .tabs[i].draft_pending = true
+                .draft_dirty_any = true
+                .draft_tick = 2
+            }
             // PLAN-022 T-03: 帧探针 type 臂——键入帧 begin/上帧 present
             // 快照（latency=相邻样本 present−begin 差分，bench 侧协议）。
             if env_str("AUTO_BENCH").wait == "1" {
@@ -965,6 +1133,264 @@ store EditorStore {
             store.SyncCursor(.tabs[i].key)
             .console = console_lines()
         }
+        // ---- PLAN-034: recovery drafts --------------------------------
+        .DraftTick -> {
+            if .draft_dirty_any {
+                if .draft_tick > 0 {
+                    .draft_tick = .draft_tick - 1
+                } else {
+                    store.DraftFlushAll()
+                }
+            }
+        }
+        .DraftFlushAll -> {
+            var i int = 0
+            while i < .tabs.len() {
+                if .tabs[i].dirty && .tabs[i].draft_pending && .tabs[i].kind == "file" && .tabs[i].state == "ready" {
+                    store.DraftBackupAt(i)
+                }
+                i = i + 1
+            }
+            var any bool = false
+            var j int = 0
+            while j < .tabs.len() {
+                if .tabs[j].dirty && .tabs[j].draft_pending {
+                    any = true
+                }
+                j = j + 1
+            }
+            .draft_dirty_any = any
+        }
+        .DraftBackupAt(i) -> {
+            if i >= 0 && i < .tabs.len() && .tabs[i].kind == "file" && .tabs[i].state == "ready" && .tabs[i].dirty {
+                store.EnsureDocOpen(i)
+                let reqid int = .next_req_id
+                .next_req_id = .next_req_id + 1
+                let dreq str = "{\"v\":1,\"action\":\"backup\",\"request_id\":" + reqid.str() + ",\"ws_dir\":\"" + json_escape(.ws_dir) + "\",\"key\":\"" + json_escape(.tabs[i].key) + "\",\"doc_id\":" + .tabs[i].doc_id.str() + ",\"gen\":" + .tabs[i].gen.str() + ",\"path\":\"" + json_escape(.tabs[i].path) + "\",\"title\":\"" + json_escape(.tabs[i].title) + "\",\"bom\":" + jbool(.tabs[i].bom) + ",\"eol\":\"" + .tabs[i].eol + "\",\"draft_id\":\"" + json_escape(.tabs[i].draft_id) + "\",\"disk_stamp\":" + stamp_obj(.tabs[i].disk_exists, .tabs[i].disk_is_file, .tabs[i].disk_len, .tabs[i].disk_mtime, .tabs[i].disk_identity) + "}"
+                let raw str = code_editor_draft(.tabs[i].key, dreq)
+                let v = json.to_value(raw)
+                let st str = v.status ?? ""
+                if st == "ok" {
+                    let rid str = v.record_id ?? ""
+                    if rid != "" {
+                        .tabs[i].draft_id = rid
+                    }
+                    .tabs[i].draft_pending = false
+                    .draft_warn = ""
+                } else {
+                    let code str = v.code ?? st
+                    let msg str = v.message ?? ""
+                    .draft_warn = "恢复副本保存失败：" + code + " " + msg
+                    console_log("draft backup failed (" + code + "): " + .tabs[i].path)
+                }
+            }
+        }
+        .DraftDiscardAllAt(i) -> {
+            if i >= 0 && i < .tabs.len() && .tabs[i].kind == "file" {
+                let reqid int = .next_req_id
+                .next_req_id = .next_req_id + 1
+                let dreq str = "{\"v\":1,\"action\":\"discard\",\"request_id\":" + reqid.str() + ",\"ws_dir\":\"" + json_escape(.ws_dir) + "\",\"key\":\"" + json_escape(.tabs[i].key) + "\",\"doc_id\":" + .tabs[i].doc_id.str() + ",\"path\":\"" + json_escape(.tabs[i].path) + "\",\"record_id\":\"" + json_escape(.tabs[i].draft_id) + "\",\"mode\":\"all\"}"
+                let raw str = code_editor_draft(.tabs[i].key, dreq)
+                let v = json.to_value(raw)
+                let st str = v.status ?? ""
+                if st != "ok" && st != "" {
+                    let code str = v.code ?? st
+                    console_log("draft discard failed (" + code + "): " + .tabs[i].path)
+                }
+                .tabs[i].draft_pending = false
+                .tabs[i].draft_id = ""
+            }
+        }
+        .DraftDiscardUpto(i, rev) -> {
+            if i >= 0 && i < .tabs.len() && .tabs[i].kind == "file" {
+                let reqid int = .next_req_id
+                .next_req_id = .next_req_id + 1
+                let dreq str = "{\"v\":1,\"action\":\"discard\",\"request_id\":" + reqid.str() + ",\"ws_dir\":\"" + json_escape(.ws_dir) + "\",\"key\":\"" + json_escape(.tabs[i].key) + "\",\"doc_id\":" + .tabs[i].doc_id.str() + ",\"path\":\"" + json_escape(.tabs[i].path) + "\",\"record_id\":\"" + json_escape(.tabs[i].draft_id) + "\",\"mode\":\"upto\",\"saved_revision\":" + rev.str() + "}"
+                let raw str = code_editor_draft(.tabs[i].key, dreq)
+                let v = json.to_value(raw)
+                let st str = v.status ?? ""
+                if st != "ok" && st != "" {
+                    let code str = v.code ?? st
+                    console_log("draft discard failed (" + code + "): " + .tabs[i].path)
+                }
+            }
+        }
+        .RestoreDrafts -> {
+            let list_req str = "{\"v\":1,\"action\":\"list\",\"request_id\":1,\"ws_dir\":\"" + json_escape(.ws_dir) + "\"}"
+            let raw str = code_editor_draft("", list_req)
+            let v = json.to_value(raw)
+            let lst str = v.status ?? ""
+            if lst != "ok" {
+                let code str = v.code ?? lst
+                let msg str = v.message ?? ""
+                .draft_warn = "恢复副本索引不可用：" + code + " " + msg
+                console_log("draft: list failed (" + code + "): " + msg)
+            } else {
+                let warn str = v.warning ?? ""
+                if warn != "" {
+                    .draft_warn = "恢复副本：" + warn
+                    console_log("draft: " + warn)
+                }
+                var recs = v.records ?? []
+                for rec in recs {
+                    let rrid str = rec.record_id ?? ""
+                    let rpath str = rec.path ?? ""
+                    let rtitle str = rec.title ?? ""
+                    let rbom bool = rec.bom ?? false
+                    let reol str = rec.eol ?? "lf"
+                    let rver int = rec.version ?? 0
+                    let rdisk_exists bool = rec.disk_exists ?? false
+                    let rdisk_len str = rec.disk_len ?? ""
+                    let rdisk_mtime str = rec.disk_mtime ?? ""
+                    let rdisk_identity str = rec.disk_identity ?? ""
+                    // Locate an existing file tab by canonical path, else add.
+                    var tidx int = -1
+                    var was_new bool = false
+                    if rpath != "" {
+                        let rpn str = norm_path(rpath)
+                        var si int = 0
+                        while si < .tabs.len() {
+                            if .tabs[si].kind == "file" && .tabs[si].path != "" {
+                                if norm_path(.tabs[si].path) == rpn {
+                                    tidx = si
+                                }
+                            }
+                            si = si + 1
+                        }
+                    }
+                    if tidx < 0 {
+                        .open_count = .open_count + 1
+                        .next_doc_id = .next_doc_id + 1
+                        let nk str = "tab-" + .open_count.str()
+                        let ndid int = .next_doc_id
+                        var ttl str = rtitle
+                        if ttl == "" {
+                            if rpath != "" {
+                                ttl = file_basename(rpath)
+                            } else {
+                                ttl = "untitled.at"
+                            }
+                        }
+                        .tabs.push({key: nk, title: ttl, path: rpath, kind: "file", plugin_tab_id: "", path_a: "", path_b: "", only_diff: false, dirty: false, bom: rbom, eol: reol, readonly: false, loaded: false, cline: 1, ccol: 1, big: false, ro_reason: "", doc_id: ndid, gen: 1, state: "loading", host_open: false, disk_exists: rdisk_exists, disk_is_file: true, disk_len: rdisk_len, disk_mtime: rdisk_mtime, disk_identity: rdisk_identity, disk_readonly: false, diverged: false, draft_id: rrid, draft_pending: false, src: ""})
+                        .tab_count = .tab_count + 1
+                        tidx = .tab_count - 1
+                        was_new = true
+                        console_log("draft: restore adds tab " + rpath)
+                    }
+                    if tidx >= 0 && tidx < .tabs.len() {
+                        store.EnsureDocOpen(tidx)
+                        let reqid int = .next_req_id
+                        .next_req_id = .next_req_id + 1
+                        let rreq str = "{\"v\":1,\"action\":\"restore\",\"request_id\":" + reqid.str() + ",\"ws_dir\":\"" + json_escape(.ws_dir) + "\",\"key\":\"" + json_escape(.tabs[tidx].key) + "\",\"doc_id\":" + .tabs[tidx].doc_id.str() + ",\"gen\":" + .tabs[tidx].gen.str() + ",\"record_id\":\"" + json_escape(rrid) + "\",\"path\":\"" + json_escape(rpath) + "\"}"
+                        let rraw str = code_editor_draft(.tabs[tidx].key, rreq)
+                        let rv = json.to_value(rraw)
+                        let rst str = rv.status ?? ""
+                        if rst == "ok" {
+                            let rp str = rv.path ?? rpath
+                            .tabs[tidx].state = "ready"
+                            .tabs[tidx].loaded = true
+                            .tabs[tidx].dirty = true
+                            .tabs[tidx].draft_pending = false
+                            .tabs[tidx].host_open = true
+                            .tabs[tidx].readonly = false
+                            .tabs[tidx].ro_reason = ""
+                            .tabs[tidx].bom = rv.bom ?? rbom
+                            .tabs[tidx].eol = rv.eol ?? reol
+                            .tabs[tidx].big = rv.paged ?? false
+                            .tabs[tidx].path = rp
+                            let rt str = rv.title ?? rtitle
+                            if rt != "" {
+                                .tabs[tidx].title = rt
+                            } else {
+                                if rp != "" {
+                                    .tabs[tidx].title = file_basename(rp)
+                                }
+                            }
+                            .tabs[tidx].disk_exists = rv.disk_exists ?? false
+                            .tabs[tidx].disk_is_file = rv.disk_is_file ?? true
+                            .tabs[tidx].disk_len = rv.disk_len ?? ""
+                            .tabs[tidx].disk_mtime = rv.disk_mtime ?? ""
+                            .tabs[tidx].disk_identity = rv.disk_identity ?? ""
+                            .tabs[tidx].diverged = false
+                            let rid2 str = rv.record_id ?? rrid
+                            .tabs[tidx].draft_id = rid2
+                            var rlen int = rv.len ?? 0
+                            // Detect divergence with the current disk file; do
+                            // not auto-overwrite it.
+                            if rp != "" {
+                                let cur_raw str = code_editor_disk_stamp(rp)
+                                let cv = json.to_value(cur_raw)
+                                let cex bool = cv.exists ?? false
+                                let clen str = cv.len ?? ""
+                                let cmt str = cv.mtime_ns ?? ""
+                                let cid str = cv.identity ?? ""
+                                var div bool = false
+                                if cex != .tabs[tidx].disk_exists || clen != .tabs[tidx].disk_len || cmt != .tabs[tidx].disk_mtime || cid != .tabs[tidx].disk_identity {
+                                    div = true
+                                }
+                                .tabs[tidx].diverged = div
+                                if div {
+                                    console_log("draft: disk changed — divergence preserved: " + rp)
+                                }
+                            }
+                            if .tab == tidx {
+                                .title_active = .tabs[tidx].title
+                                .path_active = .tabs[tidx].path
+                                if .load_key == .tabs[tidx].key {
+                                    .load_key = ""
+                                    .load_doc = 0
+                                    .load_gen = 0
+                                    .load_path = ""
+                                }
+                                .loaded_bytes = rlen
+                                store.SyncByteMeta()
+                            }
+                            console_log("draft: restored " + .tabs[tidx].title + " v" + rver.str())
+                        } else {
+                            let code str = rv.code ?? rst
+                            let msg str = rv.message ?? ""
+                            .draft_warn = "恢复副本损坏或不可读：" + code + " " + msg
+                            console_log("draft restore failed (" + code + "): " + rpath)
+                            if was_new {
+                                let ck str = .tabs[tidx].key
+                                .tabs.remove(tidx)
+                                .tab_count = .tab_count - 1
+                                if .tab >= .tab_count && .tab_count > 0 {
+                                    .tab = .tab_count - 1
+                                }
+                                code_editor_document_close(ck)
+                                if tidx <= .tab && .tab_count > 0 {
+                                    .tab = .tab - 1
+                                }
+                            } else {
+                                // Existing session tab: keep it loadable from disk.
+                                .tabs[tidx].draft_id = ""
+                            }
+                        }
+                    }
+                }
+            }
+            .console = console_lines()
+        }
+        .ApeDocDidSaveFor(i) -> {
+            if i >= 0 && i < .tabs.len() && .tabs[i].kind == "file" && .tabs[i].loaded {
+                let raw str = code_editor_ape_doc_event(.tabs[i].key, "did_save", .tabs[i].path)
+                if raw != "" {
+                    let v = json.to_value(raw)
+                    .ape_doc_last_kind = v.kind ?? "did_save"
+                    .ape_doc_last_rev = v.revision ?? 0
+                    .ape_doc_lsp_notified = v.lsp_notified ?? false
+                    .ape_doc_stale_skipped = v.stale_skipped ?? false
+                    .ape_doc_debounced = v.debounced ?? false
+                    var dp = v.dispatched_plugins ?? []
+                    var dcnt int = 0
+                    for dp_item in dp {
+                        dcnt = dcnt + 1
+                    }
+                    .ape_doc_dispatched_count = dcnt
+                }
+            }
+        }
         // PLAN-022 T-03: 帧探针 Tick 采样（首帧段帧值+空闲帧存在性）。
         .FrameProbeTick -> {
             if env_str("AUTO_BENCH").wait == "1" {
@@ -979,86 +1405,141 @@ store EditorStore {
         // ---- 内部 helper：关闭 tab 的 remove + 索引修补 + 激活态重算 ----
         // （原 CloseTab/ConfirmClose 两份重复合一；脏 tab 判定在 CloseTab）
         .RemoveAt(i) -> {
-            let rk str = .tabs[i].kind
-            if rk == "plugin_tab" {
-                let ptid str = .tabs[i].plugin_tab_id
-                if ptid != "" {
-                    let closed str = code_editor_ape_tab_close(ptid)
+            if i >= 0 && i < .tabs.len() {
+                let rk str = .tabs[i].kind
+                let rkey str = .tabs[i].key
+                let rdoc int = .tabs[i].doc_id
+                let rpath str = .tabs[i].path
+                let rdraft str = .tabs[i].draft_id
+                if .load_key == rkey {
+                    .load_key = ""
+                    .load_doc = 0
+                    .load_gen = 0
+                    .load_path = ""
                 }
-            }
-            .tabs.remove(i)
-            .tab_count = .tab_count - 1
-            var ptc int = 0
-            var pi int = 0
-            while pi < .tab_count {
-                let pk str = .tabs[pi].kind
-                if pk == "plugin_tab" {
-                    ptc = ptc + 1
-                }
-                pi = pi + 1
-            }
-            .plugin_tab_count = ptc
-            if .tab_count > 0 {
-                if i == .tab {
-                    if i >= .tab_count {
-                        .tab = .tab_count - 1
+                if rk == "plugin_tab" {
+                    let ptid str = .tabs[i].plugin_tab_id
+                    if ptid != "" {
+                        let closed str = code_editor_ape_tab_close(ptid)
                     }
-                }
-                if i < .tab {
-                    .tab = .tab - 1
-                }
-                .active_key = .tabs[.tab].key
-                .title_active = .tabs[.tab].title
-                .path_active = .tabs[.tab].path
-                let ak str = .tabs[.tab].kind
-                .active_tab_kind = ak
-                if ak == "plugin_tab" {
-                    .active_plugin_tab_id = .tabs[.tab].plugin_tab_id
-                    .plugin_tab_path_a = .tabs[.tab].path_a
-                    .plugin_tab_path_b = .tabs[.tab].path_b
-                    .plugin_tab_only_diff = .tabs[.tab].only_diff
-                    store.PluginTabRefresh()
                 } else {
-                    .active_plugin_tab_id = ""
-                    store.SyncCursor(.active_key)
-                    store.SyncByteMeta()
+                    // Explicit close/discard cleans this document's drafts
+                    // and releases the host-side document body/history.
+                    let wsd str = .ws_dir
+                    let reqid int = .next_req_id
+                    .next_req_id = .next_req_id + 1
+                    let dreq str = "{\"v\":1,\"action\":\"discard\",\"request_id\":" + reqid.str() + ",\"ws_dir\":\"" + json_escape(wsd) + "\",\"key\":\"" + json_escape(rkey) + "\",\"doc_id\":" + rdoc.str() + ",\"path\":\"" + json_escape(rpath) + "\",\"record_id\":\"" + json_escape(rdraft) + "\",\"mode\":\"all\"}"
+                    code_editor_draft(rkey, dreq)
+                    code_editor_document_close(rkey)
                 }
-            } else {
-                .tab = -1
-                .active_key = ""
-                .title_active = ""
-                .path_active = ""
-                .active_tab_kind = "file"
-                .active_plugin_tab_id = ""
-                .line = 1
-                .col = 1
-                .sel = 0
-                store.SyncByteMeta()
+                .tabs.remove(i)
+                .tab_count = .tab_count - 1
+                var ptc int = 0
+                var pi int = 0
+                while pi < .tab_count {
+                    let pk str = .tabs[pi].kind
+                    if pk == "plugin_tab" {
+                        ptc = ptc + 1
+                    }
+                    pi = pi + 1
+                }
+                .plugin_tab_count = ptc
+                if .tab_count > 0 {
+                    if i == .tab {
+                        if i >= .tab_count {
+                            .tab = .tab_count - 1
+                        }
+                    } else {
+                        if i < .tab {
+                            .tab = .tab - 1
+                        }
+                    }
+                    var ai int = .tab
+                    store.ActivateAt(ai)
+                } else {
+                    .tab = -1
+                    .active_key = ""
+                    .title_active = ""
+                    .path_active = ""
+                    .active_tab_kind = "file"
+                    .active_plugin_tab_id = ""
+                    .load_key = ""
+                    .line = 1
+                    .col = 1
+                    .sel = 0
+                    store.SyncByteMeta()
+                    store.SessionSave()
+                }
             }
-            store.SessionSave()
+            .console = console_lines()
         }
         .CloseTab(i) -> {
-            if .tabs[i].dirty {
-                .confirm_idx = i
-                .confirm_open = true
-            } else {
-                store.RemoveAt(i)
-                console_log("closed tab; open=" + .tab_count.str())
+            if i >= 0 && i < .tabs.len() {
+                if .tabs[i].dirty {
+                    .confirm_idx = i
+                    .confirm_doc = .tabs[i].doc_id
+                    .confirm_gen = .tabs[i].gen
+                    .confirm_open = true
+                } else {
+                    store.RemoveAt(i)
+                    console_log("closed tab; open=" + .tab_count.str())
+                }
             }
             .console = console_lines()
         }
         .ConfirmClose -> {
             .confirm_open = false
             if .confirm_idx >= 0 {
-                store.RemoveAt(.confirm_idx)
-                console_log("closed dirty tab; open=" + .tab_count.str())
+                let ci int = .confirm_idx
+                if ci >= 0 && ci < .tabs.len() && .tabs[ci].doc_id == .confirm_doc && .tabs[ci].gen == .confirm_gen {
+                    store.RemoveAt(ci)
+                    console_log("closed dirty tab; open=" + .tab_count.str())
+                }
             }
             .confirm_idx = -1
+            .confirm_doc = 0
+            .confirm_gen = 0
+            .console = console_lines()
+        }
+        .ConfirmSaveClose -> {
+            .confirm_open = false
+            var ci int = .confirm_idx
+            if ci >= 0 && ci < .tabs.len() && .tabs[ci].doc_id == .confirm_doc && .tabs[ci].gen == .confirm_gen {
+                .flow_kind = "close"
+                .flow_doc = .confirm_doc
+                .flow_key = .tabs[ci].key
+                .flow_idx = ci
+                .tab = ci
+                .active_key = .tabs[ci].key
+                .title_active = .tabs[ci].title
+                .path_active = .tabs[ci].path
+                store.EnsureDocOpen(ci)
+                if .tabs[ci].path == "" {
+                    .fd_frozen_key = .tabs[ci].key
+                    .fd_frozen_doc = .tabs[ci].doc_id
+                    .fd_frozen_gen = .tabs[ci].gen
+                    .fd_frozen_idx = ci
+                    .save_dialog_default = .tabs[ci].title
+                    .save_dialog_purpose = "close_save"
+                    .save_dialog_open = true
+                    console_log("close: choose path for unsaved document")
+                } else {
+                    store.SaveToPath(ci, .tabs[ci].path, "match_tab")
+                    if .last_save_status == "ok" {
+                        store.AfterSaveSuccess()
+                    }
+                }
+            }
+            .confirm_idx = -1
+            .confirm_doc = 0
+            .confirm_gen = 0
             .console = console_lines()
         }
         .ConfirmCancel -> {
             .confirm_open = false
             .confirm_idx = -1
+            .confirm_doc = 0
+            .confirm_gen = 0
         }
         .ConsoleClear -> {
             console_clear()
@@ -1082,6 +1563,9 @@ store EditorStore {
             if .tab_count > 0 {
                 code_editor_cut(.active_key)
                 .tabs[.tab].dirty = true
+                .tabs[.tab].draft_pending = true
+                .draft_dirty_any = true
+                .draft_tick = 2
                 store.DiffBufLiveMark(.tab)
             }
             console_log("ctx cut")
@@ -1107,27 +1591,28 @@ store EditorStore {
 
         // ---- Plan 418: semantic actions (menu / toolbar / shortcut 3-source) ----
         .ActNew -> {
-            // Plan 449 旧结论「code_editor_set_text 编译进 store handler
-            // 产出坏字节码」已在 1836 工具链证伪（PLAN-007 T-00 探针直调
-            // 无 panic）——编辑器清空仍留 App 根 handler（行为原位，见
-            // app.at on 块）。
-            if .tab_count > 0 {
-                .tabs[.tab].path = ""
-                .tabs[.tab].title = "untitled.at"
-                .tabs[.tab].dirty = false
-                .tabs[.tab].src = ""
-                .tabs[.tab].bom = false
-                .tabs[.tab].eol = "lf"
-                .tabs[.tab].readonly = false
-                .tabs[.tab].big = false
-                .tabs[.tab].ro_reason = ""
-                .title_active = "untitled.at"
-                .path_active = ""
-                store.SyncByteMeta()
-            }
-            console_log("new: cleared active tab")
-            // PLAN-010 T-01: 会话挂点（新建=untitled 化=结构变更——untitled
-            // tab 不入会话，SessionSave 按排除语义落盘）。
+            // PLAN-034: always create an independent, ready, untitled
+            // document; never reset or clear an existing tab.
+            .open_count = .open_count + 1
+            .next_doc_id = .next_doc_id + 1
+            let nk str = "tab-" + .open_count.str()
+            let ndid int = .next_doc_id
+            .tabs.push({key: nk, title: "untitled.at", path: "", kind: "file", plugin_tab_id: "", path_a: "", path_b: "", only_diff: false, dirty: false, bom: false, eol: "lf", readonly: false, loaded: true, cline: 1, ccol: 1, big: false, ro_reason: "", doc_id: ndid, gen: 1, state: "ready", host_open: false, disk_exists: false, disk_is_file: false, disk_len: "", disk_mtime: "", disk_identity: "", disk_readonly: false, diverged: false, draft_id: "", draft_pending: false, src: ""})
+            .tab_count = .tab_count + 1
+            .tab = .tab_count - 1
+            .active_key = nk
+            .title_active = "untitled.at"
+            .path_active = ""
+            .active_tab_kind = "file"
+            .active_plugin_tab_id = ""
+            .line = 1
+            .col = 1
+            .sel = 0
+            .load_key = ""
+            .loaded_bytes = 0
+            store.EnsureDocOpen(.tab)
+            store.SyncByteMeta()
+            console_log("new: untitled")
             store.SessionSave()
             .console = console_lines()
         }
@@ -1161,9 +1646,7 @@ store EditorStore {
         // 器 widget 实化（视图重建）先于装载，分块链直达 rope，全文
         // 永不进 VM 堆。
         .OpenPath(p) -> {
-            // PLAN-010 T-03: recents 维护（前段——去重前移，上限 10 淘尾；
-            // OpenPath 是全部打开入口的公共核，菜单/树/fif 点击/最近文件
-            // 四路同源）。会话恢复链的 recents 重建亦经此语义。
+            // PLAN-010 T-03: recents maintenance (all open entry points).
             var ridx int = -1
             var ri int = 0
             while ri < .recents.len() {
@@ -1180,29 +1663,43 @@ store EditorStore {
                 .recents.remove(0)
             }
             .recents_count = .recents.len()
-            .open_count = .open_count + 1
-            // PLAN-014 T-02: 任务栏跳转列表消费（供⑥ shell_add_recent，
-            // PLAN-701 native 9914）——打开文件即报 shell Recent（Windows
-            // 跳转列表「最近」）；非 Windows no-op 返 false 零行为差异。
-            // 放行位=recents 维护后（公共核四路同源单点）；恢复链不走此
-            // 处（重建非新开）。注册表关联零依赖（014 T-01 勘定）。
+            // PLAN-034: duplicate document detection by canonical path.
+            var open_at int = -1
+            var di int = 0
+            let pnorm str = norm_path(p)
+            while di < .tabs.len() {
+                if .tabs[di].kind == "file" && .tabs[di].path != "" {
+                    if norm_path(.tabs[di].path) == pnorm {
+                        open_at = di
+                    }
+                }
+                di = di + 1
+            }
             shell_add_recent(p)
-            .tabs.push({key: "tab-" + .open_count.str(), title: file_basename(p), path: p, kind: "file", plugin_tab_id: "", path_a: "", path_b: "", only_diff: false, dirty: false, bom: false, eol: "lf", readonly: false, loaded: false, cline: 1, ccol: 1, big: false, ro_reason: "", src: ""})
-            .tab = .tab_count
-            .tab_count = .tab_count + 1
-            .active_key = .tabs[.tab].key
-            .title_active = .tabs[.tab].title
-            .path_active = p
-            .active_tab_kind = "file"
-            .active_plugin_tab_id = ""
-            .line = 1
-            .col = 1
-            .sel = 0
-            .load_key = .tabs[.tab].key
-            store.SyncByteMeta()
-            // PLAN-010 T-01: 会话挂点（打开=结构变更；recents 维护前置于
-            // 本调用——同一落盘携带）。
-            store.SessionSave()
+            if open_at >= 0 {
+                console_log("open: already open: " + p)
+                store.ActivateAt(open_at)
+            } else {
+                .open_count = .open_count + 1
+                .next_doc_id = .next_doc_id + 1
+                let nk2 str = "tab-" + .open_count.str()
+                let ndid2 int = .next_doc_id
+                .tabs.push({key: nk2, title: file_basename(p), path: p, kind: "file", plugin_tab_id: "", path_a: "", path_b: "", only_diff: false, dirty: false, bom: false, eol: "lf", readonly: false, loaded: false, cline: 1, ccol: 1, big: false, ro_reason: "", doc_id: ndid2, gen: 1, state: "loading", host_open: false, disk_exists: false, disk_is_file: false, disk_len: "", disk_mtime: "", disk_identity: "", disk_readonly: false, diverged: false, draft_id: "", draft_pending: false, src: ""})
+                .tab_count = .tab_count + 1
+                .tab = .tab_count - 1
+                .active_key = nk2
+                .title_active = file_basename(p)
+                .path_active = p
+                .active_tab_kind = "file"
+                .active_plugin_tab_id = ""
+                .line = 1
+                .col = 1
+                .sel = 0
+                .loaded_bytes = 0
+                store.ActivateAt(.tab)
+                console_log("open: new tab " + nk2 + " -> " + p)
+            }
+            .console = console_lines()
         }
 
         // PLAN-007 T-01: 装载（Tick 消费 load_key）。上游 PLAN-687 供料
@@ -1216,128 +1713,105 @@ store EditorStore {
         // last_external，装载后 stale 推送须 no-op 防清场）。
         .RunPendingLoad -> {
             if .load_key != "" {
-                if code_editor_edit(.load_key, 0, 0, "") {
-                    let key str = .load_key
-                    let path str = .path_active
-                    // PLAN-013 T-01: 装载前探测门（pre-load 裁定形——§10
-                    // Q-1）。file_size 一次性（envelope JSON——裸 int 过
-                    // HTTP=serialize null，T-00 实勘）；负值=缺席/IO（跳过
-                    // 模式判定——既有 load_file 错误形承接，零行为差异）。
-                    // PLAN-025 T-01（Q-1 用户裁定 (a) 移除，2026-10-02）：
-                    // 原两级门中 >512MB 拒绝臂退役——728 后援分页 rope 承
-                    // 载 >50MB 装载（预扫页表+LRU 上界契约；历史形注记=
-                    // editor-store SD-02）；现存单级=≥模式阈值（52428800B
-                    // =50MB，战略 §2.2）→ big 置位先于 load_file——装载
-                    // 完成渲染时 lang/wrap props 已按模式态走（apply_config
-                    // 热应用+同 handler 原子性=首帧即模式态）。
-                    // json.to_value 内联包裹（vue 转译吸收面，FifSearch
-                    // 同款）；try 门=fsys 侧零 try 形的竞态窗兜底（异常→
-                    // -1→既有错误形承接）。
-                    var fsize int = -1
-                    try {
-                        let vsize = json.to_value(file_size(path).wait)
-                        fsize = vsize.size ?? -1
-                    } catch {
-                        fsize = -1
+                var idx int = -1
+                var i int = 0
+                while i < .tabs.len() {
+                    if .tabs[i].key == .load_key && .tabs[i].doc_id == .load_doc && .tabs[i].gen == .load_gen && .tabs[i].state == "loading" && .tabs[i].path == .load_path {
+                        idx = i
                     }
-                    if fsize >= 52428800 {
-                        var bidx int = -1
-                        var bi int = 0
-                        while bi < .tabs.len() {
-                            if .tabs[bi].key == key {
-                                bidx = bi
-                            }
-                            bi = bi + 1
-                        }
-                        if bidx >= 0 {
-                            .tabs[bidx].big = true
-                            store.SyncByteMeta()
-                        }
-                    }
-                    try {
-                        code_editor_set_text(key, "")
-                    } catch {
-                        // guard no-op——last_external 已对齐，达标
-                    }
-                    if env_str("AUTO_BENCH").wait == "1" {
-                        print("BENCH bench_open_start")
-                    }
-                    let total int = code_editor_load_file(key, path)
-                    if total >= 0 {
-                        .loaded_bytes = total
-                        // PLAN-008 T-01: 字节元数据探测（BOM/EOL/采样窗，
-                        // 协议见 ProbeByteMeta 头注；错误形分支 T-04）
-                        store.ProbeByteMeta(key, path)
-                        // PLAN-010 T-02: 装载完成位置位（TabActivate 触发
-                        // 门的关闭侧——此后激活免重装载；错误形不置位，
-                        // 文件修复后可重试）。
-                        var lidx int = -1
-                        var li int = 0
-                        while li < .tabs.len() {
-                            if .tabs[li].key == key {
-                                lidx = li
-                            }
-                            li = li + 1
-                        }
-                        if lidx >= 0 {
-                            .tabs[lidx].loaded = true
-                            if .tab == lidx {
-                                store.SyncByteMeta()
-                            }
-                            // PLAN-014 T-06: 光标恢复应用启用（010 前
-                            // 向兼容位转正——供② code_editor_set_cursor
-                            // 端点，PLAN-701）。cline/ccol 会话持久化
-                            // 1 基 → 端点 0 基换算（-1）；端点内建钳位
-                            // （越界→末行/行尾 char，陈旧会话安全）+
-                            // Selection 弃置。fresh 打开 cline=ccol=1 →
-                            // set(0,0)=起点，零行为差异。不 republish
-                            // on_cursor（契约）——SyncCursor 由既有
-                            // CursorMoved/TabActivate 面读回。排序：
-                            // ProbeByteMeta（BOM 剥离 edit）之后——防
-                            // 剥离 edit 复位光标。
-                            code_editor_set_cursor(key, .tabs[lidx].cline - 1, .tabs[lidx].ccol - 1)
-                        }
-                    } else {
-                        .loaded_bytes = 0
-                        // PLAN-008 T-04: 非法 UTF-8 无损兜底——错误提示
-                        // tab + readonly 置位（WriteFidelity 拦截落盘）+
-                        // 状态栏标注；原文件字节零触碰（T-00 实测旧行为
-                        // 会把空编辑器清写盘 32B→0B——拦截对象即此路径）。
-                        // load_file 的 -1 兼指缺席/IO/非法 UTF-8——错误
-                        // 路径专用 exists 前置判定区分「文件缺失」（维持
-                        // 旧静默空 tab 语义）与「编码错误」（兜底形态）。
-                        // widget 无禁编面（T-00 勘，§10-④）——边界=save
-                        // 拦截+显著标注；替换符查看=上游 lossy want。
-                        if exists(path).wait {
-                            var eidx int = -1
-                            var j int = 0
-                            while j < .tabs.len() {
-                                if .tabs[j].key == key {
-                                    eidx = j
-                                }
-                                j = j + 1
-                            }
-                            if eidx >= 0 {
-                                .tabs[eidx].readonly = true
-                                .tabs[eidx].ro_reason = "encoding"
-                                .tabs[eidx].title = file_basename(path) + "（编码错误-只读）"
-                                if .tab == eidx {
-                                    .title_active = .tabs[eidx].title
-                                }
-                                store.SyncByteMeta()
-                                console_log("load error: invalid UTF-8 (readonly, save blocked) — " + path)
-                            }
-                        } else {
-                            console_log("load error: file not found — " + path)
-                        }
-                    }
-                    .load_key = ""
-                    console_log("loaded: " + path + " " + total.str() + " bytes")
-                    if env_str("AUTO_BENCH").wait == "1" {
-                        print("BENCH bench_open_done")
-                    }
+                    i = i + 1
                 }
-                .console = console_lines()
+                if idx < 0 {
+                    .load_key = ""
+                } else {
+                    let key str = .tabs[idx].key
+                    let path str = .tabs[idx].path
+                    store.EnsureDocOpen(idx)
+                    let reqid int = .next_req_id
+                    .next_req_id = .next_req_id + 1
+                    let req str = "{\"v\":1,\"request_id\":" + reqid.str() + ",\"doc_id\":" + .tabs[idx].doc_id.str() + ",\"gen\":" + .tabs[idx].gen.str() + ",\"path\":\"" + json_escape(path) + "\"}"
+                    let raw str = code_editor_document_load(key, req)
+                    let v = json.to_value(raw)
+                    let status str = v.status ?? ""
+                    var still int = idx
+                    if still >= 0 && still < .tabs.len() {
+                        if .tabs[still].key == key && .tabs[still].doc_id == .load_doc && .tabs[still].gen == .load_gen {
+                            if status == "ok" {
+                                let vbytes int = v.bytes ?? 0
+                                let vbom bool = v.bom ?? false
+                                let veol str = v.eol ?? "lf"
+                                let vpaged bool = v.paged ?? false
+                                var vbig bool = vpaged
+                                if vbytes >= 52428800 {
+                                    vbig = true
+                                }
+                                .tabs[still].state = "ready"
+                                .tabs[still].loaded = true
+                                .tabs[still].readonly = false
+                                .tabs[still].ro_reason = ""
+                                .tabs[still].bom = vbom
+                                .tabs[still].eol = veol
+                                .tabs[still].big = vbig
+                                .tabs[still].disk_exists = v.disk_exists ?? false
+                                .tabs[still].disk_is_file = v.disk_is_file ?? false
+                                .tabs[still].disk_len = v.disk_len ?? ""
+                                .tabs[still].disk_mtime = v.disk_mtime ?? ""
+                                .tabs[still].disk_identity = v.disk_identity ?? ""
+                                .tabs[still].disk_readonly = v.disk_readonly ?? false
+                                .tabs[still].diverged = false
+                                .tabs[still].title = file_basename(path)
+                                .tabs[still].host_open = true
+                                .loaded_bytes = vbytes
+                                if .tab == still {
+                                    .title_active = .tabs[still].title
+                                    .path_active = path
+                                    store.SyncByteMeta()
+                                    code_editor_set_cursor(key, .tabs[still].cline - 1, .tabs[still].ccol - 1)
+                                }
+                                console_log("loaded: " + path + " " + vbytes.str() + " bytes")
+                                store.SessionSave()
+                            } else {
+                                if status == "missing" {
+                                    .tabs[still].state = "failed"
+                                    .tabs[still].loaded = false
+                                    .tabs[still].readonly = true
+                                    .tabs[still].ro_reason = "missing"
+                                    .tabs[still].title = file_basename(path) + "（文件缺失-只读）"
+                                    console_log("load error: file not found — " + path)
+                                } else {
+                                    if status == "invalid_utf8" {
+                                        .tabs[still].state = "failed"
+                                        .tabs[still].loaded = false
+                                        .tabs[still].readonly = true
+                                        .tabs[still].ro_reason = "encoding"
+                                        .tabs[still].title = file_basename(path) + "（编码错误-只读）"
+                                        console_log("load error: invalid UTF-8 (readonly, save blocked) — " + path)
+                                    } else {
+                                        .tabs[still].state = "failed"
+                                        .tabs[still].loaded = false
+                                        .tabs[still].readonly = true
+                                        .tabs[still].ro_reason = "io"
+                                        .tabs[still].title = file_basename(path) + "（读取失败-只读）"
+                                        let ec str = v.code ?? status
+                                        console_log("load error: " + ec + " — " + path)
+                                    }
+                                }
+                                .loaded_bytes = 0
+                                if .tab == still {
+                                    .title_active = .tabs[still].title
+                                    store.SyncByteMeta()
+                                }
+                            }
+                        }
+                    }
+                    if .load_key == key {
+                        .load_key = ""
+                        .load_doc = 0
+                        .load_gen = 0
+                        .load_path = ""
+                    }
+                    .console = console_lines()
+                }
             }
         }
 
@@ -1471,6 +1945,9 @@ store EditorStore {
                         }
                         .tabs[.tab].eol = target
                         .tabs[.tab].dirty = true
+                        .tabs[.tab].draft_pending = true
+                        .draft_dirty_any = true
+                        .draft_tick = 2
                         store.SyncByteMeta()
                         // PLAN-017 T-03: live 预览标记（全文重写面同源）。
                         store.DiffBufLiveMark(.tab)
@@ -1659,12 +2136,19 @@ store EditorStore {
         // §10 Q-4）；readonly 不设（小步编辑不受限——战略 §1.2 保留
         // 清单②）；解锁件=上游 code_editor_save 直写端点（§10-2 want，
         // upstream §16 登记）。
+        // PLAN-034：事件入口的 VM 步数预算按字符串字节计费，正文装载
+        // ≥1 MiB 时光 code_editor_text 读出一步就超预算（入口报 InstrSteps、
+        // 静默零替换）。与 big 护栏同形显式拦截。
         .ReplaceAllRequest -> {
             if .tab_count > 0 {
                 if .tabs[.tab].big {
                     .big_hint = "大文件：全部替换已拦截（全文命令护栏）"
                     console_log("replace: blocked (big file — 全文命令护栏；全文读出+回写不进入大文件域，直写/分块端点=upstream §16)")
                 } else {
+                    if .loaded_bytes > 1048576 {
+                        .big_hint = "大文档：全部替换已拦截（正文超过 1 MiB，超出事件入口 VM 步数预算；请缩小范围或分块处理）"
+                        console_log("replace: blocked (document over 1 MiB — 事件入口 VM 步数预算；全文读出+回写不可行)")
+                    } else {
                     if .tabs[.tab].readonly {
                         console_log("replace: blocked (readonly tab)")
                     } else {
@@ -1679,6 +2163,9 @@ store EditorStore {
                                 code_editor_edit(.active_key, 0, body.len_bytes(), out)
                                 code_editor_delta(.active_key)
                                 .tabs[.tab].dirty = true
+                                .tabs[.tab].draft_pending = true
+                                .draft_dirty_any = true
+                                .draft_tick = 2
                                 store.SyncCursor(.active_key)
                                 // PLAN-017 T-03: live 预览标记（MCP 可驱动
                                 // 内容变更面——矩阵 15.23 驱动源）。
@@ -1690,6 +2177,7 @@ store EditorStore {
                         } else {
                             console_log("replace all: empty query")
                         }
+                    }
                     }
                 }
             }
@@ -1795,21 +2283,10 @@ store EditorStore {
                 if pb != "" {
                     console_log("diff: bypass 残缺（AUTO_DIFF_A 空）")
                 } else {
-                    pa = dialog_open("txt, md, at, rs, py, js, ts, json, toml, yml, log")
-                    if pa != "" {
-                        pb = dialog_open("txt, md, at, rs, py, js, ts, json, toml, yml, log")
-                    }
-                    if pa != "" {
-                        if pb != "" {
-                            .diff_a = pa
-                            .diff_b = pb
-                            store.DiffCompute()
-                        } else {
-                            console_log("diff: cancelled (b)")
-                        }
-                    } else {
-                        console_log("diff: cancelled (a)")
-                    }
+                    // PLAN-034: official async FileDialog (two-step compare).
+                    .file_dialog_purpose = "diff_a"
+                    .file_dialog_title = "选择比较文件 A"
+                    .file_dialog_open = true
                 }
             }
             .console = console_lines()
@@ -2522,7 +2999,7 @@ store EditorStore {
                     .plugin_tab_status = raw
                 } else {
                     let tkey str = "ptab-" + tid
-                    .tabs.push({key: tkey, title: ttitle, path: "", kind: "plugin_tab", plugin_tab_id: tid, path_a: .plugin_diff_a, path_b: .plugin_diff_b, only_diff: false, dirty: false, bom: false, eol: "lf", readonly: true, loaded: true, cline: 1, ccol: 1, big: false, ro_reason: "", src: ""})
+                    .tabs.push({key: tkey, title: ttitle, path: "", kind: "plugin_tab", plugin_tab_id: tid, path_a: .plugin_diff_a, path_b: .plugin_diff_b, only_diff: false, dirty: false, bom: false, eol: "lf", readonly: true, loaded: true, cline: 1, ccol: 1, big: false, ro_reason: "", doc_id: 0, gen: 0, state: "ready", host_open: false, disk_exists: false, disk_is_file: false, disk_len: "", disk_mtime: "", disk_identity: "", disk_readonly: false, diverged: false, draft_id: "", draft_pending: false, src: ""})
                     .tab_count = .tab_count + 1
                     .plugin_tab_count = .plugin_tab_count + 1
                     .tab = .tab_count - 1
@@ -3725,113 +4202,537 @@ store EditorStore {
         }
 
         .ActOpen -> {
-            // Plan 420 P2: AUTO_OPEN_PATH 环境变量旁路(测试构建语义,prod
-            // 忽略)—— 阻塞式 rfd 对话框无法被 MCP 驱动的盲区由此打通。
-            // PLAN-003 T-02: env 读入 back(env_str),front 零 Env.get。
+            // PLAN-034: env bypass retained for controlled automation; the
+            // interactive path uses the official FileDialog (singleFile).
             var p str = env_str("AUTO_OPEN_PATH").wait
-            if p == "" {
-                p = dialog_open(".at, .au, .rs, .txt")
-            }
             if p != "" {
                 store.OpenPath(p)
                 console_log("open: " + p)
             } else {
+                .file_dialog_purpose = "open"
+                .file_dialog_title = "选择文件"
+                .file_dialog_open = true
+            }
+            .console = console_lines()
+        }
+        .OpenAccepted(files str) -> {
+            .file_dialog_open = false
+            let v = json.to_value(files)
+            var arr = v.files ?? []
+            var p str = ""
+            var n int = 0
+            for f in arr {
+                if n == 0 {
+                    p = f.path ?? ""
+                }
+                n = n + 1
+            }
+            if p == "" || n == 0 {
+                console_log("open error: invalid selection payload")
+            } else {
+                if .file_dialog_purpose == "diff_a" {
+                    .diff_flow_a = p
+                    .diff_b_dialog_open = true
+                } else {
+                    store.OpenPath(p)
+                    console_log("open: " + p)
+                }
+                .file_dialog_purpose = ""
+            }
+            .console = console_lines()
+        }
+        .OpenCancelled -> {
+            .file_dialog_open = false
+            if .file_dialog_purpose == "diff_a" {
+                console_log("diff: cancelled (a)")
+            } else {
                 console_log("open: cancelled")
             }
+            .file_dialog_purpose = ""
+            .console = console_lines()
+        }
+        .OpenError(value str) -> {
+            console_log("open error: " + value)
+            .console = console_lines()
+        }
+        .DiffBAccepted(files str) -> {
+            .diff_b_dialog_open = false
+            let v = json.to_value(files)
+            var arr = v.files ?? []
+            var p str = ""
+            var n int = 0
+            for f in arr {
+                if n == 0 {
+                    p = f.path ?? ""
+                }
+                n = n + 1
+            }
+            if p != "" && n > 0 {
+                .diff_a = .diff_flow_a
+                .diff_b = p
+                .diff_flow_a = ""
+                if .diff_a != "" {
+                    store.DiffCompute()
+                }
+            } else {
+                .diff_flow_a = ""
+                console_log("diff: cancelled (b)")
+            }
+            .console = console_lines()
+        }
+        .DiffBCancelled -> {
+            .diff_b_dialog_open = false
+            .diff_flow_a = ""
+            console_log("diff: cancelled (b)")
+            .console = console_lines()
+        }
+        .DiffBError(value str) -> {
+            console_log("diff error: " + value)
             .console = console_lines()
         }
         .ActSave -> {
-            if .tab_count > 0 {
-                if .path_active == "" {
-                    // Plan 420 P2: AUTO_SAVE_PATH 旁路(与 AUTO_OPEN_PATH 同型)。
-                    var p str = env_str("AUTO_SAVE_PATH").wait
-                    if p == "" {
-                        p = dialog_save("untitled.at")
-                    }
-                    if p != "" {
-                        .path_active = p
-                        .tabs[.tab].path = p
-                        .title_active = file_basename(p)
-                        .tabs[.tab].title = file_basename(p)
-                    }
-                }
-                if .path_active != "" {
-                    // PLAN-008 T-02: 保真回写收口（BOM 前缀 + EOL 主形态
-                    // 重写 + readonly 拦截 T-04——全文唯一读出位）。
-                    store.WriteFidelity(.tab)
+            if .tab_count > 0 && .tab >= 0 && .tab < .tabs.len() {
+                if .tabs[.tab].kind != "file" {
+                    console_log("save blocked (plugin tab)")
                 } else {
-                    console_log("save: cancelled")
+                    if .tabs[.tab].state != "ready" {
+                        .save_notice = "保存被阻止：文档尚未就绪"
+                        console_log("save failed: not ready — " + .tabs[.tab].path)
+                    } else {
+                        if .tabs[.tab].readonly {
+                            .save_notice = "保存被阻止：文档只读"
+                            console_log("save blocked (readonly): " + .tabs[.tab].path)
+                        } else {
+                            if .tabs[.tab].path == "" {
+                                var sp str = env_str("AUTO_SAVE_PATH").wait
+                                if sp != "" {
+                                    store.EnsureDocOpen(.tab)
+                                    store.SaveToPath(.tab, sp, "create")
+                                    if .last_save_status == "ok" {
+                                        store.AfterSaveSuccess()
+                                    }
+                                } else {
+                                    .fd_frozen_key = .tabs[.tab].key
+                                    .fd_frozen_doc = .tabs[.tab].doc_id
+                                    .fd_frozen_gen = .tabs[.tab].gen
+                                    .fd_frozen_idx = .tab
+                                    .save_dialog_default = "untitled.at"
+                                    .save_dialog_purpose = "save"
+                                    .save_dialog_title = "选择保存位置"
+                                    .save_dialog_open = true
+                                }
+                            } else {
+                                store.SaveToPath(.tab, .tabs[.tab].path, "match_tab")
+                                if .last_save_status == "ok" {
+                                    store.AfterSaveSuccess()
+                                }
+                            }
+                        }
+                    }
                 }
             }
             .console = console_lines()
         }
-        // PLAN-008 T-02: save 位字节保真回写（T-00 决策③落地）——编辑器
-        // 全文唯一读出位（检测器白名单：WriteFidelity 登记件，取代原
-        // ActSave/QuitSaveClose 两处内联读）。按 tab 元数据包装落盘：
-        // BOM = bom_prefix 前缀回写（探测时捕获的 U+FEFF 字面字符——
-        // 无编辑纯往返时 rope 已剥离，此前缀即复原 EF BB BF）；
-        // EOL = crlf/cr 主形态重写（补偿 buffer 编辑即归一 LF：先
-        // "\r\n"→"\n" 幂等归一、lone "\r"→"\n"，再统一 "\n"→目标形态——
-        // 无编辑的纯形态 rope 两步互抵无损）；lf/mixed 零动作（无编辑
-        // =mixed 逐字保真；编辑后=归一 LF 形态，逐行保真为上游 want
-        // §10-⑥）。readonly（T-04 非法 UTF-8 错误形——PLAN-025 超大
-        // 拒绝形退役后唯一形态）拦截：不落盘。
-        // PLAN-014 T-05: 大文件 save 解禁（013 护栏解除件消费——供①
-        // code_editor_save 直写端点，PLAN-701）——big 态改道 rope 直写
-        // 落盘（零全文 VM 往返；字节保真归属见 SD-01：端点裸写 rope 字
-        // 节，BOM 剥离形态随 rope——T-04 探针实测形）；readonly 兜底
-        // （编码错误形）保持外层先行。normal 态维持现链（Q-2
-        // v1 界定——读出+包装+write_text 零变更）。Q-2 消费注记：检测器
-        // 白名单零变更（code_editor_text 读出位随 normal 链保留——预记
-        // 「读出位四→三」不成立，读出位语义未变）。
-        .WriteFidelity(i) -> {
-            if .tabs[i].path != "" {
-                if .tabs[i].readonly {
-                    console_log("save blocked (readonly): " + .tabs[i].path)
+        .ActSaveAs -> {
+            if .tab_count > 0 && .tab >= 0 && .tab < .tabs.len() {
+                if .tabs[.tab].kind == "file" && .tabs[.tab].state == "ready" && !.tabs[.tab].readonly {
+                    .fd_frozen_key = .tabs[.tab].key
+                    .fd_frozen_doc = .tabs[.tab].doc_id
+                    .fd_frozen_gen = .tabs[.tab].gen
+                    .fd_frozen_idx = .tab
+                    if .tabs[.tab].path == "" {
+                        .save_dialog_default = .tabs[.tab].title
+                    } else {
+                        .save_dialog_default = file_basename(.tabs[.tab].path)
+                    }
+                    .save_dialog_purpose = "save_as"
+                    .save_dialog_title = "选择保存位置"
+                    .save_dialog_open = true
                 } else {
-                    if .tabs[i].big {
-                        // big 态直写（供①）：true=写通；false=无此 key/IO
-                        // 失败（值形错误——stderr 不静默，镜像 load -1 形）。
-                        if code_editor_save(.tabs[i].key, .tabs[i].path) {
-                            .tabs[i].dirty = false
-                            .big_hint = ""
-                            // PLAN-017 T-02: 保存感知钩子（两臂同位——big
-                            // 直写臂同钩；保存失败臂不进=零动作）。
-                            store.DiffSaveHook(i)
-                            store.ApeDocDidSave()
-                            console_log("saved (direct): " + .tabs[i].path)
-                        } else {
-                            .big_hint = "大文件：直写保存失败"
-                            console_log("save failed (code_editor_save false): " + .tabs[i].path)
+                    console_log("save as blocked (not ready or readonly)")
+                }
+            }
+            .console = console_lines()
+        }
+        .SaveAccepted(files str) -> {
+            .save_dialog_open = false
+            let v = json.to_value(files)
+            var arr = v.files ?? []
+            var p str = ""
+            var n int = 0
+            for f in arr {
+                if n == 0 {
+                    p = f.path ?? ""
+                }
+                n = n + 1
+            }
+            // Resolve the frozen document and validate identity.
+            var idx int = -1
+            var i int = 0
+            while i < .tabs.len() {
+                if .tabs[i].key == .fd_frozen_key && .tabs[i].doc_id == .fd_frozen_doc && .tabs[i].gen == .fd_frozen_gen && .tabs[i].kind == "file" {
+                    idx = i
+                }
+                i = i + 1
+            }
+            if p == "" || n == 0 || idx < 0 {
+                console_log("save: cancelled")
+                if .flow_kind == "close" || .flow_kind == "quit" {
+                    .flow_kind = ""
+                    .flow_doc = 0
+                    .flow_key = ""
+                    .flow_idx = -1
+                    .quit_queue = []
+                }
+            } else {
+                // Refuse to overwrite a target held by another open document.
+                var other_open bool = false
+                var oi int = 0
+                let pn str = norm_path(p)
+                while oi < .tabs.len() {
+                    if oi != idx && .tabs[oi].kind == "file" && .tabs[oi].path != "" {
+                        if norm_path(.tabs[oi].path) == pn {
+                            other_open = true
+                        }
+                    }
+                    oi = oi + 1
+                }
+                if other_open {
+                    .save_notice = "目标已由另一文档打开，请切换到该文档：" + p
+                    console_log("save rejected: target open in another document: " + p)
+                    if .flow_kind == "close" || .flow_kind == "quit" {
+                        .flow_kind = ""
+                        .flow_doc = 0
+                        .flow_key = ""
+                        .flow_idx = -1
+                        .quit_queue = []
+                    }
+                } else {
+                    let st_raw str = code_editor_disk_stamp(p)
+                    let sv = json.to_value(st_raw)
+                    let ex bool = sv.exists ?? false
+                    let isf bool = sv.is_file ?? false
+                    if ex && !isf {
+                        .save_notice = "目标不是普通文件：" + p
+                        console_log("save rejected: target is not a regular file: " + p)
+                        if .flow_kind == "close" || .flow_kind == "quit" {
+                            .flow_kind = ""
+                            .flow_doc = 0
+                            .flow_key = ""
+                            .flow_idx = -1
+                            .quit_queue = []
                         }
                     } else {
-                        let body str = code_editor_text(.tabs[i].key)
-                        var out str = body
-                        if .tabs[i].bom {
-                            out = .bom_prefix + body
-                        }
-                        if .tabs[i].eol == "crlf" {
-                            out = out.replace("\r\n", "\n").replace("\n", "\r\n")
+                        if ex {
+                            .save_pending_path = p
+                            .save_pending_exists = true
+                            .save_pending_len = sv.len ?? ""
+                            .save_pending_mtime = sv.mtime_ns ?? ""
+                            .save_pending_identity = sv.identity ?? ""
+                            .overwrite_confirm_open = true
+                            .overwrite_confirm_path = p
+                            .overwrite_confirm_text = "目标文件已存在，确认覆盖？" + p
                         } else {
-                            if .tabs[i].eol == "cr" {
-                                out = out.replace("\r\n", "\n").replace("\r", "\n").replace("\n", "\r")
+                            .save_pending_path = p
+                            .save_pending_exists = false
+                            .save_pending_len = ""
+                            .save_pending_mtime = ""
+                            .save_pending_identity = ""
+                            store.SaveToPath(idx, p, "create")
+                            if .last_save_status == "ok" {
+                                store.AfterSaveSuccess()
                             }
-                        }
-                        let written bool = write_text(.tabs[i].path, out).wait
-                        if written {
-                            .tabs[i].dirty = false
-                            // PLAN-017 T-02: 保存感知钩子（normal 臂同位）。
-                            store.DiffSaveHook(i)
-                            store.ApeDocDidSave()
-                            console_log("saved: " + .tabs[i].path)
-                        } else {
-                            console_log("save failed: " + .tabs[i].path)
                         }
                     }
                 }
             }
+            .console = console_lines()
         }
-
+        .SaveCancelled -> {
+            .save_dialog_open = false
+            console_log("save: cancelled")
+            if .flow_kind == "close" || .flow_kind == "quit" {
+                .flow_kind = ""
+                .flow_doc = 0
+                .flow_key = ""
+                .flow_idx = -1
+                .quit_queue = []
+            }
+            .console = console_lines()
+        }
+        .SaveError(value str) -> {
+            console_log("save error: " + value)
+            .console = console_lines()
+        }
+        .OverwriteConfirmGo -> {
+            .overwrite_confirm_open = false
+            var idx int = -1
+            var i int = 0
+            while i < .tabs.len() {
+                if .tabs[i].key == .fd_frozen_key && .tabs[i].doc_id == .fd_frozen_doc && .tabs[i].gen == .fd_frozen_gen && .tabs[i].kind == "file" {
+                    idx = i
+                }
+                i = i + 1
+            }
+            if idx >= 0 && .save_pending_path != "" {
+                store.SaveToPath(idx, .save_pending_path, "match_pending")
+                if .last_save_status == "ok" {
+                    store.AfterSaveSuccess()
+                }
+            } else {
+                console_log("save: cancelled")
+                if .flow_kind == "close" || .flow_kind == "quit" {
+                    .flow_kind = ""
+                    .flow_doc = 0
+                    .flow_key = ""
+                    .flow_idx = -1
+                    .quit_queue = []
+                }
+            }
+            .console = console_lines()
+        }
+        .OverwriteConfirmCancel -> {
+            .overwrite_confirm_open = false
+            .save_pending_path = ""
+            console_log("save: cancelled")
+            if .flow_kind == "close" || .flow_kind == "quit" {
+                .flow_kind = ""
+                .flow_doc = 0
+                .flow_key = ""
+                .flow_idx = -1
+                .quit_queue = []
+            }
+            .console = console_lines()
+        }
+        .ConflictCancel -> {
+            .conflict_open = false
+            .conflict_text = ""
+            console_log("save: cancelled (conflict)")
+            if .flow_kind == "close" || .flow_kind == "quit" {
+                .flow_kind = ""
+                .flow_doc = 0
+                .flow_key = ""
+                .flow_idx = -1
+                .quit_queue = []
+            }
+            .console = console_lines()
+        }
+        .ConflictSaveAs -> {
+            .conflict_open = false
+            var idx int = -1
+            var i int = 0
+            while i < .tabs.len() {
+                if .tabs[i].key == .conflict_key && .tabs[i].doc_id == .conflict_doc && .tabs[i].gen == .conflict_gen && .tabs[i].kind == "file" {
+                    idx = i
+                }
+                i = i + 1
+            }
+            if idx >= 0 {
+                .fd_frozen_key = .tabs[idx].key
+                .fd_frozen_doc = .tabs[idx].doc_id
+                .fd_frozen_gen = .tabs[idx].gen
+                .fd_frozen_idx = idx
+                if .tabs[idx].path == "" {
+                    .save_dialog_default = .tabs[idx].title
+                } else {
+                    .save_dialog_default = file_basename(.tabs[idx].path)
+                }
+                .save_dialog_purpose = "save_as"
+                .save_dialog_title = "选择保存位置"
+                .save_dialog_open = true
+            }
+            .console = console_lines()
+        }
+        .ConflictReload -> {
+            .conflict_open = false
+            var idx int = -1
+            var i int = 0
+            while i < .tabs.len() {
+                if .tabs[i].key == .conflict_key && .tabs[i].doc_id == .conflict_doc && .tabs[i].gen == .conflict_gen && .tabs[i].kind == "file" {
+                    idx = i
+                }
+                i = i + 1
+            }
+            if idx >= 0 && .tabs[idx].path != "" {
+                store.DraftDiscardAllAt(idx)
+                .tabs[idx].dirty = false
+                .tabs[idx].draft_pending = false
+                .tabs[idx].state = "loading"
+                .tabs[idx].loaded = false
+                .tabs[idx].diverged = false
+                if .tab == idx {
+                    .load_key = .tabs[idx].key
+                    .load_doc = .tabs[idx].doc_id
+                    .load_gen = .tabs[idx].gen
+                    .load_path = .tabs[idx].path
+                    .load_seq = .load_seq + 1
+                    store.SyncByteMeta()
+                }
+                console_log("reloaded from disk: " + .tabs[idx].path)
+            }
+            // A quit/close flow is abandoned on reload (user returns to editing).
+            .flow_kind = ""
+            .flow_doc = 0
+            .flow_key = ""
+            .flow_idx = -1
+            .quit_queue = []
+            .console = console_lines()
+        }
+        .AfterSaveSuccess -> {
+            if .flow_kind == "close" {
+                var ci int = -1
+                var i int = 0
+                while i < .tabs.len() {
+                    if .tabs[i].key == .flow_key && .tabs[i].doc_id == .flow_doc {
+                        ci = i
+                    }
+                    i = i + 1
+                }
+                .flow_kind = ""
+                .flow_doc = 0
+                .flow_key = ""
+                .flow_idx = -1
+                if ci >= 0 {
+                    store.RemoveAt(ci)
+                    console_log("closed saved tab; open=" + .tab_count.str())
+                } else {
+                    console_log("close: target document no longer open")
+                }
+            } else {
+                if .flow_kind == "quit" {
+                    store.QuitContinueFlow()
+                }
+            }
+            .console = console_lines()
+        }
+        .SaveToPath(i, target, exp_mode) -> {
+            .last_save_status = ""
+            if i >= 0 && i < .tabs.len() && .tabs[i].kind == "file" {
+                let key str = .tabs[i].key
+                if .tabs[i].state != "ready" || .tabs[i].readonly {
+                    .last_save_status = "blocked"
+                    .last_save_doc = .tabs[i].doc_id
+                    .save_notice = "保存被阻止：文档未就绪或只读"
+                    console_log("save failed: not ready — " + target)
+                } else {
+                    store.EnsureDocOpen(i)
+                    let st_raw str = code_editor_document_state(key)
+                    let stv = json.to_value(st_raw)
+                    let rev int = stv.revision ?? 0
+                    let reqid int = .next_req_id
+                    .next_req_id = .next_req_id + 1
+                    var mode str = "save"
+                    if norm_path(target) != norm_path(.tabs[i].path) {
+                        mode = "save_as"
+                    }
+                    var exp_json str = ""
+                    if exp_mode == "create" {
+                        exp_json = "{\"mode\":\"create\"}"
+                    } else {
+                        if exp_mode == "match_pending" {
+                            exp_json = "{\"mode\":\"match\",\"len\":\"" + json_escape(.save_pending_len) + "\",\"mtime_ns\":\"" + json_escape(.save_pending_mtime) + "\",\"identity\":\"" + json_escape(.save_pending_identity) + "\"}"
+                        } else {
+                            exp_json = "{\"mode\":\"match\",\"len\":\"" + json_escape(.tabs[i].disk_len) + "\",\"mtime_ns\":\"" + json_escape(.tabs[i].disk_mtime) + "\",\"identity\":\"" + json_escape(.tabs[i].disk_identity) + "\"}"
+                        }
+                    }
+                    let req str = "{\"v\":1,\"request_id\":" + reqid.str() + ",\"doc_id\":" + .tabs[i].doc_id.str() + ",\"gen\":" + .tabs[i].gen.str() + ",\"expected_revision\":" + rev.str() + ",\"path\":\"" + json_escape(target) + "\",\"mode\":\"" + mode + "\",\"expected\":" + exp_json + ",\"bom\":" + jbool(.tabs[i].bom) + ",\"eol\":\"" + .tabs[i].eol + "\"}"
+                    var raw str = code_editor_document_save(key, req)
+                    var v = json.to_value(raw)
+                    var status str = v.status ?? ""
+                    if status == "needs_verify" {
+                        // Verify by retrying the same request id; host checks
+                        // the published target stamp before repeating work.
+                        raw = code_editor_document_save(key, req)
+                        v = json.to_value(raw)
+                        status = v.status ?? ""
+                    }
+                    if status == "ok" {
+                        let written_rev int = v.written_revision ?? rev
+                        let st2_raw str = code_editor_document_state(key)
+                        let st2 = json.to_value(st2_raw)
+                        let cur_rev int = st2.revision ?? written_rev
+                        var still_dirty bool = false
+                        if cur_rev > written_rev {
+                            still_dirty = true
+                        }
+                        let old_path str = .tabs[i].path
+                        .tabs[i].path = target
+                        .tabs[i].title = file_basename(target)
+                        .tabs[i].disk_exists = v.disk_exists ?? true
+                        .tabs[i].disk_is_file = v.disk_is_file ?? true
+                        .tabs[i].disk_len = v.disk_len ?? ""
+                        .tabs[i].disk_mtime = v.disk_mtime ?? ""
+                        .tabs[i].disk_identity = v.disk_identity ?? ""
+                        .tabs[i].disk_readonly = v.disk_readonly ?? false
+                        .tabs[i].diverged = false
+                        .tabs[i].dirty = still_dirty
+                        if still_dirty {
+                            .tabs[i].draft_pending = true
+                            .draft_dirty_any = true
+                            .draft_tick = 2
+                        } else {
+                            .tabs[i].draft_pending = false
+                            store.DraftDiscardUpto(i, written_rev)
+                        }
+                        if .tab == i {
+                            .title_active = .tabs[i].title
+                            .path_active = target
+                        }
+                        .last_save_status = "ok"
+                        .last_save_doc = .tabs[i].doc_id
+                        .save_notice = ""
+                        let cw str = v.cleanup_warning ?? ""
+                        if cw != "" {
+                            .save_notice = "临时文件清理失败：" + cw
+                            console_log("save cleanup failed: " + cw)
+                        }
+                        if old_path != target {
+                            store.SessionSave()
+                        }
+                        store.DiffSaveHook(i)
+                        store.ApeDocDidSaveFor(i)
+                        console_log("saved: " + target)
+                    } else {
+                        if status == "conflict" {
+                            let ccode str = v.code ?? "conflict"
+                            .last_save_status = "conflict"
+                            .last_save_doc = .tabs[i].doc_id
+                            .conflict_open = true
+                            .conflict_key = key
+                            .conflict_doc = .tabs[i].doc_id
+                            .conflict_gen = .tabs[i].gen
+                            .conflict_text = "目标文件已变化（" + ccode + "），未写入：" + target
+                            console_log("save conflict (" + ccode + "): " + target)
+                        } else {
+                            if status == "needs_verify" {
+                                .last_save_status = "needs_verify"
+                                .last_save_doc = .tabs[i].doc_id
+                                .last_save_code = v.code ?? "needs_verify"
+                                .save_notice = "保存结果待核验：" + target
+                                console_log("save needs verify: " + target + " (" + .last_save_code + ")")
+                            } else {
+                                .last_save_status = "error"
+                                .last_save_doc = .tabs[i].doc_id
+                                .last_save_code = v.code ?? status
+                                .save_notice = "保存失败：" + target + "（" + .last_save_code + "）"
+                                console_log("save failed: " + target + " (" + .last_save_code + ")")
+                            }
+                        }
+                    }
+                }
+            } else {
+                .last_save_status = "blocked"
+                .save_notice = "保存被阻止：无有效文档"
+                console_log("save failed: invalid document")
+            }
+        }
+        .WriteFidelity(i) -> {
+            // PLAN-034: compatibility wrapper around the checked save.
+            if i >= 0 && i < .tabs.len() && .tabs[i].path != "" {
+                store.EnsureDocOpen(i)
+                store.SaveToPath(i, .tabs[i].path, "match_tab")
+            }
+        }
         .ActUndo -> {
             if .tab_count > 0 {
                 code_editor_undo(.active_key)
@@ -3874,6 +4775,9 @@ store EditorStore {
             if .tab_count > 0 {
                 code_editor_paste(.active_key)
                 .tabs[.tab].dirty = true
+                .tabs[.tab].draft_pending = true
+                .draft_dirty_any = true
+                .draft_tick = 2
                 store.DiffBufLiveMark(.tab)
             }
             console_log("paste")
@@ -3885,12 +4789,11 @@ store EditorStore {
         }
         .ActSwitchTab -> {
             if .tab_count > 1 {
-                // 两 tab 演示语义保留(Ctrl+D 矩阵断言 0↔1 翻转)。
-                .tab = 1 - .tab
-                .active_key = .tabs[.tab].key
-                .title_active = .tabs[.tab].title
-                .path_active = .tabs[.tab].path
-                store.SyncCursor(.active_key)
+                var ni int = .tab + 1
+                if ni >= .tab_count {
+                    ni = 0
+                }
+                store.ActivateAt(ni)
             }
             .console = console_lines()
         }
@@ -3938,6 +4841,11 @@ store EditorStore {
         // 落盘不改 tab 集，会话保持准确）。写盘先于 Process.exit 的时序
         // 由 T-00④/矩阵 T14 背书。
         .CloseRequest -> {
+            // PLAN-034: flush pending draft backups before any close decision;
+            // dirty documents are processed one by one through the save flow.
+            if .draft_dirty_any {
+                store.DraftFlushAll()
+            }
             store.SessionSave()
             var any bool = false
             var i int = 0
@@ -3958,22 +4866,120 @@ store EditorStore {
         .ActQuit -> { store.CloseRequest() }
         .QuitConfirmCancel -> {
             .quit_confirm_open = false
+            .flow_kind = ""
+            .flow_doc = 0
+            .flow_key = ""
+            .flow_idx = -1
+            .quit_queue = []
         }
         .QuitSaveClose -> {
+            .quit_confirm_open = false
+            .quit_queue = []
             var i int = 0
             while i < .tabs.len() {
-                if .tabs[i].dirty {
-                    if .tabs[i].path != "" {
-                        // PLAN-008 T-02: 保真回写收口（原直写位改道）。
-                        store.WriteFidelity(i)
-                    }
+                if .tabs[i].dirty && .tabs[i].kind == "file" {
+                    .quit_queue.push(.tabs[i].doc_id)
                 }
                 i = i + 1
             }
-            console_log("quit: saved & exit")
-            Process.exit(0)
+            .flow_kind = "quit"
+            store.QuitContinueFlow()
+            .console = console_lines()
+        }
+        .QuitContinueFlow -> {
+            var done bool = false
+            var guard int = 0
+            while !done && guard < 64 {
+                guard = guard + 1
+                if .quit_queue.len() == 0 {
+                    done = true
+                } else {
+                    var qdoc int = .quit_queue[0]
+                    var qi int = -1
+                    var i int = 0
+                    while i < .tabs.len() {
+                        if .tabs[i].doc_id == qdoc {
+                            qi = i
+                        }
+                        i = i + 1
+                    }
+                    if qi < 0 {
+                        .quit_queue.remove(0)
+                    } else {
+                        if !.tabs[qi].dirty {
+                            .quit_queue.remove(0)
+                        } else {
+                            if .tabs[qi].state != "ready" || .tabs[qi].readonly {
+                                .flow_doc = .tabs[qi].doc_id
+                                .flow_key = .tabs[qi].key
+                                .flow_idx = qi
+                                store.ActivateAt(qi)
+                                .save_notice = "退出被阻止：未完成文档无法保存"
+                                console_log("quit blocked: unsaved document — " + .tabs[qi].path)
+                                done = true
+                            } else {
+                                if .tabs[qi].path == "" {
+                                    .flow_doc = .tabs[qi].doc_id
+                                    .flow_key = .tabs[qi].key
+                                    .flow_idx = qi
+                                    .fd_frozen_key = .tabs[qi].key
+                                    .fd_frozen_doc = .tabs[qi].doc_id
+                                    .fd_frozen_gen = .tabs[qi].gen
+                                    .fd_frozen_idx = qi
+                                    .save_dialog_default = .tabs[qi].title
+                                    .save_dialog_purpose = "quit_save"
+                                    .save_dialog_title = "选择保存位置"
+                                    .save_dialog_open = true
+                                    console_log("quit: choose path for unsaved document")
+                                    done = true
+                                } else {
+                                    store.SaveToPath(qi, .tabs[qi].path, "match_tab")
+                                    if .last_save_status == "ok" {
+                                        .quit_queue.remove(0)
+                                    } else {
+                                        if .last_save_status == "error" || .last_save_status == "blocked" || .last_save_status == "needs_verify" {
+                                            store.ActivateAt(qi)
+                                            .flow_kind = ""
+                                            .flow_doc = 0
+                                            .flow_key = ""
+                                            .flow_idx = -1
+                                            .quit_queue = []
+                                        }
+                                        done = true
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if done && .quit_queue.len() == 0 && .flow_kind == "quit" {
+                if .draft_dirty_any {
+                    store.DraftFlushAll()
+                }
+                .flow_kind = ""
+                .flow_doc = 0
+                .flow_key = ""
+                .flow_idx = -1
+                store.SessionSave()
+                console_log("quit: saved & exit")
+                Process.exit(0)
+            }
+            .console = console_lines()
         }
         .QuitDiscard -> {
+            // Explicit discard: clear recovery copies for all dirty docs.
+            var i int = 0
+            while i < .tabs.len() {
+                if .tabs[i].dirty {
+                    store.DraftDiscardAllAt(i)
+                    .tabs[i].dirty = false
+                    .tabs[i].draft_pending = false
+                }
+                i = i + 1
+            }
+            .draft_dirty_any = false
+            store.SessionSave()
             console_log("quit: discard & exit")
             Process.exit(0)
         }
@@ -4215,34 +5221,63 @@ store EditorStore {
         }
         .LspFormat -> {
             if .tab >= 0 && .tab < .tabs.len() && .tabs[.tab].loaded {
-                let raw str = code_editor_ape_lsp_format(.tabs[.tab].key, .tabs[.tab].path, 4, true)
-                if raw != "" {
-                    let v = json.to_value(raw)
-                    .lsp_err = v.err ?? ""
-                    var edits = v.edits ?? []
-                    var ecnt int = 0
-                    for ed in edits {
-                        ecnt = ecnt + 1
-                    }
-                    .lsp_format_edits = ecnt
-                    if ecnt > 0 {
-                        var cur str = code_editor_text(.tabs[.tab].key)
-                        var ei int = ecnt - 1
-                        while ei >= 0 {
-                            let ed = edits[ei]
-                            var es int = ed.start ?? 0
-                            var ee int = ed.end ?? es
-                            var nt str = ed.new_text ?? ""
-                            if es >= 0 && ee >= es && ee <= cur.len() {
-                                cur = "" + cur.slice(0, es) + nt + cur.slice(ee, cur.len())
+                if .tabs[.tab].big {
+                    .lsp_err = "paged document"
+                    .lsp_format_edits = 0
+                    console_log("lsp format: blocked (big file)")
+                } else {
+                    if .tabs[.tab].readonly {
+                        .lsp_err = "readonly"
+                        .lsp_format_edits = 0
+                        console_log("lsp format: blocked (readonly)")
+                    } else {
+                        let key str = .tabs[.tab].key
+                        let raw str = code_editor_ape_lsp_format(key, .tabs[.tab].path, 4, true)
+                        if raw != "" {
+                            let v = json.to_value(raw)
+                            .lsp_err = v.err ?? ""
+                            var edits = v.edits ?? []
+                            var ecnt int = 0
+                            var ejson str = ""
+                            for ed in edits {
+                                let es int = ed.start ?? 0
+                                let ee int = ed.end ?? es
+                                let nt str = ed.new_text ?? ""
+                                if ecnt > 0 {
+                                    ejson = ejson + ","
+                                }
+                                ejson = ejson + "{\"start\":" + es.str() + ",\"end\":" + ee.str() + ",\"new_text\":\"" + json_escape(nt) + "\"}"
+                                ecnt = ecnt + 1
                             }
-                            ei = ei - 1
+                            .lsp_format_edits = ecnt
+                            if ecnt > 0 {
+                                let base_rev int = v.revision ?? 0
+                                let reqid int = .next_req_id
+                                .next_req_id = .next_req_id + 1
+                                let areq str = "{\"v\":1,\"request_id\":" + reqid.str() + ",\"revision\":" + base_rev.str() + ",\"source\":\"lsp_format\",\"edits\":[" + ejson + "]}"
+                                let araw str = code_editor_apply_edits(key, areq)
+                                let av = json.to_value(araw)
+                                let ast str = av.status ?? ""
+                                if ast == "ok" {
+                                    .tabs[.tab].dirty = true
+                                    .tabs[.tab].draft_pending = true
+                                    .draft_dirty_any = true
+                                    .draft_tick = 2
+                                    store.SyncCursor(key)
+                                    store.DiffBufLiveMark(.tab)
+                                    store.ApeDocDidChange()
+                                    .lsp_err = ""
+                                    console_log("lsp format: applied " + ecnt.str() + " edits")
+                                } else {
+                                    .lsp_err = av.code ?? ast
+                                    console_log("lsp format: rejected (" + .lsp_err + ")")
+                                }
+                            }
                         }
-                        code_editor_set_text(.tabs[.tab].key, cur)
-                        .tabs[.tab].dirty = true
                     }
                 }
             }
+            .console = console_lines()
         }
         .ApeDocEmit(kind) -> {
             if .tab >= 0 && .tab < .tabs.len() && .tabs[.tab].loaded {
