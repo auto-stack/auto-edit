@@ -312,6 +312,54 @@ class TestResult:
             print(f"  FAIL  {name}: {detail}")
 
 
+SEED_MAIN_SRC = "// 预填文本显示测试 — 如果你看到这行字,说明正文渲染正常\nfn add(a int, b int) int {\n    return a + b\n}\n\n// 中文注释:你好世界\nprint(add(1, 2))\n"
+SEED_UTIL_SRC = "// 工具模块 — 每个 tab 的编辑状态独立保存\nfn greet(name str) str {\n    return \"hello \" + name\n}\n\nfn farewell(name str) str {\n    return \"bye \" + name\n}\n"
+
+
+def prepare_seed_session(appdata, project_dir, seed_dir=None):
+    """PLAN-036: replace implicit demo tabs with explicit two-file session on disk."""
+    os.makedirs(appdata, exist_ok=True)
+    sdir = seed_dir or tempfile.mkdtemp(prefix="plan036_seed_files_")
+    os.makedirs(sdir, exist_ok=True)
+    fa = os.path.join(sdir, "main.at")
+    fb = os.path.join(sdir, "util.at")
+    with open(fa, "w", encoding="utf-8", newline="") as f:
+        f.write(SEED_MAIN_SRC)
+    with open(fb, "w", encoding="utf-8", newline="") as f:
+        f.write(SEED_UTIL_SRC)
+    body = {
+        "ws_dir": os.path.normpath(str(project_dir)),
+        "open_count": 2,
+        "active": 0,
+        "tabs": [
+            {"path": fa, "title": "main.at", "cline": 1, "ccol": 1},
+            {"path": fb, "title": "util.at", "cline": 1, "ccol": 1},
+        ],
+        "recents": [],
+    }
+    with open(os.path.join(appdata, "auto-edit-session.json"), "w", encoding="utf-8") as f:
+        json.dump(body, f, ensure_ascii=False)
+    return fa, fb
+
+
+def editor_type_dirty(mcp, text):
+    """Deterministic editor typing via fixture-gated core input tool (no OS clipboard)."""
+    st = mcp.state("active_key")
+    key = state_str(st, "active_key") or ""
+    if not key:
+        return False
+    mcp.call("autoui_code_editor_input", key=key, op="type_text", text=text)
+    for _ in range(60):
+        try:
+            pr = json.loads(mcp.call("autoui_code_editor_input", key=key, op="probe"))
+            if text in (pr.get("text") or ""):
+                return True
+        except Exception:
+            pass
+        time.sleep(0.5)
+    return False
+
+
 def run_tests(mcp_url, proc):
     mcp = McpClient(mcp_url)
     result = TestResult()
@@ -461,7 +509,9 @@ def run_tests(mcp_url, proc):
             after = (state_str(mcp.state("console"), "console") or "").count("saved:")
             if after > before:
                 break
-        with open(os.environ["AUTO_SAVE_PATH"], encoding="utf-8") as f:
+        pa = state_str(mcp.state("path_active"), "path_active") or ""
+        target = pa if pa else os.environ["AUTO_SAVE_PATH"]
+        with open(target, encoding="utf-8") as f:
             return f.read()
 
     def toolbar(icon):
@@ -538,10 +588,17 @@ def run_tests(mcp_url, proc):
     tab_before = state_int(mcp.state("tab"), "tab")
     try:
         mcp.call("autoui_keyboard", key="d", modifiers=["ctrl"])
-        time.sleep(0.3)
-        tab_after = state_int(mcp.state("tab"), "tab")
-        result.check("tab flipped via config Ctrl+D", tab_after == 1 - tab_before,
-                     f"{tab_before} -> {tab_after}")
+        deadline_cd = time.time() + 30
+        tab_after = tab_before
+        while time.time() < deadline_cd:
+            time.sleep(0.5)
+            tab_after = state_int(mcp.state("tab"), "tab")
+            if tab_after != tab_before:
+                break
+        tab_total_cd = state_int(mcp.state("tab_count"), "tab_count") or 0
+        want_cd = (tab_before + 1) % tab_total_cd if tab_total_cd > 1 else tab_before
+        result.check("tab flipped via config Ctrl+D", tab_after == want_cd,
+                     f"{tab_before} -> {tab_after} (tabs={tab_total_cd}, want {want_cd})")
     except Exception as e:
         result.check("tab flipped via config Ctrl+D", False, f"keyboard tool error: {e}")
 
@@ -557,7 +614,7 @@ def run_tests(mcp_url, proc):
         t9_proc = subprocess.Popen(
             [AUTO_BIN, "run", "-r", os.environ.get("AUTO_RENDER", "av")],
             cwd=PROJECT,
-            env={**os.environ, "AUTOUI_MCP_PORT": str(t9_port),
+            env={**os.environ, "AUTOUI_MCP_PORT": str(t9_port), "AUTOUI_TEST_FIXTURES": "1",
                  # PLAN-010 T-04 基建卫生：每实例独立 APPDATA（会话链恢复
                  # 隔离——共享 run 级会让前序检查的结构写盘漏进本实例启动
                  # 恢复，T12.5/T12.6/T13.4 竞态实测）。
@@ -639,8 +696,19 @@ def run_tests(mcp_url, proc):
         ok_cut = cut_btn is not None
         result.check("cut toolbar button found", ok_cut, "scissors icon missing")
         if ok_cut:
+            if open_menu(mcp, snap_cache, "编辑"):
+                sa = find_button_by_text(snap_cache[0], "全选")
+                if sa:
+                    mcp.click(sa)
+                    for _ in range(40):
+                        time.sleep(0.3)
+                        if (state_int(mcp.state("sel"), "sel") or 0) > 0:
+                            break
             mcp.click(cut_btn)
-            time.sleep(0.5)
+            for _ in range(40):
+                time.sleep(0.3)
+                if "cut" in (state_str(mcp.state("console"), "console") or ""):
+                    break
             result.check("cut logged", "cut" in (state_str(mcp.state("console"), "console") or ""),
                          "no cut console line")
             snap_cache[0] = mcp.snapshot()
@@ -667,12 +735,8 @@ def run_tests(mcp_url, proc):
         if plus:
             mcp.click(plus)
             time.sleep(0.8)
-            # dirty via cut, then save via toolbar icon -> file rewritten
-            snap_cache[0] = mcp.snapshot()
-            cut_btn = find_button_by_icon(snap_cache[0], "scissors")
-            if cut_btn:
-                mcp.click(cut_btn)
-                time.sleep(0.4)
+            # dirty via real typing marker (keeps original line intact), then save via toolbar icon
+            editor_type_dirty(mcp, "\n// t9 save roundtrip marker\n")
             snap_cache[0] = mcp.snapshot()
             save_btn = find_button_by_icon(snap_cache[0], "save")
             if save_btn:
@@ -1458,7 +1522,7 @@ def run_tests(mcp_url, proc):
 
         def _t14_app(appdata, open_path=None):
             port = pick_free_port()
-            env = {**os.environ, "AUTOUI_MCP_PORT": str(port), "APPDATA": appdata}
+            env = {**os.environ, "AUTOUI_MCP_PORT": str(port), "APPDATA": appdata, "AUTOUI_TEST_FIXTURES": "1"}
             if open_path:
                 env["AUTO_OPEN_PATH"] = open_path
             proc = subprocess.Popen(
@@ -1571,10 +1635,10 @@ def run_tests(mcp_url, proc):
                   and len(sess.get("tabs", [])) == 1
                   and sess["tabs"][0].get("path") == fa
                   and sess.get("active") == 0
-                  and sess.get("open_count") == 3
+                  and sess.get("open_count") == 1
                   and len(sess.get("recents", [])) == 1
                   and sess["recents"][0].get("path") == fa
-                  and set(sess["tabs"][0].keys()) == {"path", "title", "cline", "ccol"})
+                  and set(sess["tabs"][0].keys()) == {"path", "title", "cline", "ccol", "lang"})
             if sess:
                 ws_norm = sess.get("ws_dir", ws_norm)
             result.check("T14.1 session write: fields + untitled excluded + recents",
@@ -1635,8 +1699,8 @@ def run_tests(mcp_url, proc):
             p14, t = _t14_app(ad)
             st = t.state("tab_count")
             console = state_str(t.state("console"), "console") or ""
-            result.check("T14.4 ws mismatch: fresh start (seeds only, no restore line)",
-                         state_int(st, "tab_count") == 2 and "session: restored" not in console,
+            result.check("T14.4 ws mismatch: fresh start (single clean blank, no restore line)",
+                         state_int(st, "tab_count") == 1 and state_str(t.state("path_active"), "path_active") == "" and "session: restored" not in console,
                          f"st={st[:80]!r} console={console[-100:]!r}")
             _kill_proc_tree(p14)
         except Exception as e:
@@ -1676,10 +1740,8 @@ def run_tests(mcp_url, proc):
             ba = len(orig)
             p14, t = _t14_app(ad, open_path=fa)
             _t14_open_via_plus(t, fa)
-            cut = find_button_by_icon(t.snapshot(), "scissors")
-            if cut:
-                t.click(cut)
-                time.sleep(0.5)
+            editor_type_dirty(t, "\nunsaved dirty line for quit boundary\n")
+            time.sleep(3.0)
             exited = _t14_quit_via_menu(t, p14)
             sess = _t14_read_sess(ad)
             p14b, t2 = _t14_app(ad)
@@ -1766,8 +1828,8 @@ def run_tests(mcp_url, proc):
             p14, t = _t14_app(ad)
             st = t.state("tab_count")
             console = state_str(t.state("console"), "console") or ""
-            result.check("T14.9 corrupted session: silent fresh start",
-                         state_int(st, "tab_count") == 2
+            result.check("T14.9 corrupted session: fresh single blank start with quarantine",
+                         state_int(st, "tab_count") == 1 and state_bool(t.state("session_quarantine"), "session_quarantine") is True
                          and "session: restored" not in console
                          and p14.poll() is None,
                          f"st={st[:80]!r} console={console[-100:]!r}")
@@ -1813,8 +1875,12 @@ def run_tests(mcp_url, proc):
 
         def _t15_app(extra):
             port = pick_free_port()
-            env = {**os.environ, "AUTOUI_MCP_PORT": str(port),
-                   "APPDATA": tempfile.mkdtemp(prefix="auto011_t15_"), **extra}
+            extra_clean = {k: v for k, v in extra.items() if not k.startswith("__")}
+            ad15 = tempfile.mkdtemp(prefix="auto011_t15_")
+            if not extra.get("__no_seeds__"):
+                prepare_seed_session(ad15, PROJECT)
+            env = {**os.environ, "AUTOUI_MCP_PORT": str(port), "AUTOUI_TEST_FIXTURES": "1",
+                   "APPDATA": ad15, **extra_clean}
             proc = subprocess.Popen(
                 [AUTO_BIN, "run", "-r", os.environ.get("AUTO_RENDER", "av")],
                 cwd=PROJECT, env=env,
@@ -2973,10 +3039,13 @@ def run_tests(mcp_url, proc):
     with open(f_small, "w", encoding="utf-8", newline="") as f:
         f.write("alpha line one\nbeta line two\nNEEDLE_QZ here\nalpha line four\n")
 
-    def _t17_app(extra, appdata=None):
+    def _t17_app(extra, appdata=None, seed_tabs=False):
         port = pick_free_port()
-        env = {**os.environ, "AUTOUI_MCP_PORT": str(port),
-               "APPDATA": appdata or tempfile.mkdtemp(prefix="auto013_t17_"),
+        ad17 = appdata or tempfile.mkdtemp(prefix="auto013_t17_")
+        if seed_tabs and not os.path.exists(os.path.join(ad17, "auto-edit-session.json")):
+            prepare_seed_session(ad17, PROJECT)
+        env = {**os.environ, "AUTOUI_MCP_PORT": str(port), "AUTOUI_TEST_FIXTURES": "1",
+               "APPDATA": ad17,
                **extra}
         proc = subprocess.Popen(
             [AUTO_BIN, "run", "-r", os.environ.get("AUTO_RENDER", "av")],
@@ -3005,7 +3074,7 @@ def run_tests(mcp_url, proc):
 
     # 17.1-17.4 共享实例（探测/拦截/往返链）
     try:
-        p17, t17 = _t17_app({"AUTO_BENCH": "1", "AUTO_OPEN_PATH": f_big50})
+        p17, t17 = _t17_app({"AUTO_BENCH": "1", "AUTO_OPEN_PATH": f_big50}, seed_tabs=True)
         ok_load = _t17_wait_loaded(t17, "big50.txt")
         st = t17.state("big_active", "lang_active", "loaded_bytes",
                        "readonly_label", "big_hint")
@@ -3688,10 +3757,13 @@ def main():
     roundtrip_file.close()
     os.environ["AUTO_OPEN_PATH"] = roundtrip_file.name
     os.environ["AUTO_SAVE_PATH"] = roundtrip_file.name
+    prepare_seed_session(run_appdata, PROJECT)
     t9_env = {
         **os.environ,
         "AUTOUI_MCP_PORT": str(mcp_port),
+        "AUTOUI_TEST_FIXTURES": "1",
     }
+    t9_env.pop("AUTO_OPEN_PATH", None)
     proc = subprocess.Popen(
         [AUTO_BIN, "run", "-r", os.environ.get("AUTO_RENDER", "av")],
         cwd=PROJECT,

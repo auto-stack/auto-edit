@@ -2096,12 +2096,28 @@ class Harness:
                 ok_b = app.wait_loaded("quit_b.txt", timeout=30)
                 ed_b = self.replace_all_ui(app, "alpha", "BONE")
                 os.chmod(bb, stat.S_IREAD)
-                # New untitled C, marked dirty via paste action.
+                # New untitled C, marked dirty via real editor typing (no clipboard dependency).
                 self.press_until(app, "新建",
-                                lambda: self.state_field(app, "title_active") == "untitled.at",
-                                timeout=30, tries=4, per_try=8.0)
-                if app.menu("编辑", "粘贴", timeout=20):
-                    self.wait_console_line(app, "paste", timeout=25)
+                                lambda: (self.state_field(app, "tab_count") == 3
+                                         and self.state_field(app, "title_active") == "untitled.at"),
+                                timeout=45, tries=4, per_try=15.0)
+                key_c = self.state_field(app, "active_key") or ""
+                dirty_c_ok = False
+                if key_c:
+                    try:
+                        app.call("autoui_code_editor_input", key=key_c, op="type_text", text="draft C needs save\n")
+                    except Exception:
+                        pass
+                    deadline_dc = time.monotonic() + 30
+                    while time.monotonic() < deadline_dc:
+                        try:
+                            pr_c = json.loads(app.call("autoui_code_editor_input", key=key_c, op="probe"))
+                            if "draft C needs save" in (pr_c.get("text") or ""):
+                                dirty_c_ok = True
+                                break
+                        except Exception:
+                            pass
+                        time.sleep(0.5)
                 tc0 = self.state_field(app, "tab_count")
                 # Quit -> Save all: A saves, B fails, process remains.
                 self.menu_until(app, "文件", "退出",
@@ -2156,7 +2172,7 @@ class Harness:
                         time.sleep(0.4)
                 self.check(
                     "V-10b quit saves sequentially; failure/cancel stays; retry completes exit",
-                    fixed=(ok_a and ok_b and ed_a and ed_b and tc0 == 3 and wait_fail and alive1
+                    fixed=(ok_a and ok_b and ed_a and ed_b and dirty_c_ok and tc0 == 3 and wait_fail and alive1
                            and a_after == b"A AONE\n" and b_after_fail == b"B alpha\n"
                            and tc1 == 3 and "保存失败" in notice and saved_b
                            and b_after_retry == b"B BONE\n" and c_save_dlg and c_cancel
@@ -2555,10 +2571,19 @@ class Harness:
             self.inject_session(ad0, [], active=0)
             with self.launch(ad0) as app:
                 self.wait_workspace(app)
+                # PLAN-036: empty session now starts with one clean untitled page
+                # (no demo seeds); close it explicitly to reach zero-tab state.
+                for _ in range(4):
+                    if self.state_field(app, "tab_count") == 0:
+                        break
+                    title_now = self.state_field(app, "title_active") or "untitled.at"
+                    app.close_tab_until(title_now, 0, timeout=25)
+                    self.wait_state(app, "tab_count", lambda v: v == 0, timeout=20)
                 st0 = app.state(["tab_count", "title_active"])
                 new_ok = self.press_until(
                     app, "新建",
-                    lambda: self.state_field(app, "title_active") == "untitled.at",
+                    lambda: (self.state_field(app, "tab_count") == 1
+                             and self.state_field(app, "title_active") == "untitled.at"),
                     timeout=45, tries=4, per_try=20.0)
                 time.sleep(0.6)
                 st1 = app.state(["tab_count", "title_active", "path_active",

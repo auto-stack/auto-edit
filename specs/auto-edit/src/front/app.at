@@ -46,7 +46,7 @@ widget App {
         action (id: "file.open",       handler: .ActOpen,       title: "打开…",  icon: "folder-open", shortcut: "Ctrl+O")
         action (id: "file.save",       handler: .ActSave,       title: "保存",   icon: "save",        shortcut: "Ctrl+S",
                 enabled_if: ".store.tab_count > 0")
-        action (id: "file.save-as",    handler: .ActSaveAs,     title: "另存为…", icon: "save",
+        action (id: "file.save-as",    handler: .ActSaveAs,     title: "另存为…", icon: "save", shortcut: "Ctrl+Shift+S",
                 enabled_if: ".store.tab_count > 0")
         action (id: "file.quit",       handler: .ActQuit,       title: "退出",   shortcut: "Alt+F4")
         action (id: "edit.undo",       handler: .ActUndo,       title: "撤销",   icon: "undo-2",      shortcut: "Ctrl+Z",
@@ -73,6 +73,11 @@ widget App {
                 checked_if: ".store.console_open")
         // 仅声明层快捷键(验证回退层):Ctrl+D 切换 tab
         action (id: "view.switch-tab", handler: .ActSwitchTab,  title: "切换 Tab", shortcut: "Ctrl+D")
+        action (id: "file.close-tab",  handler: .ActCloseActive, title: "关闭标签", shortcut: "Ctrl+W", enabled_if: ".store.tab_count > 0")
+        action (id: "view.tab-next", handler: .TabNext, title: "下一标签", shortcut: "Ctrl+Tab")
+        action (id: "view.tab-prev", handler: .TabPrev, title: "上一标签", shortcut: "Ctrl+Shift+Tab")
+        action (id: "view.reopen-closed", handler: .ReopenLastClosed, title: "重开关闭标签", shortcut: "Ctrl+Shift+T")
+        action (id: "tab.close-others", handler: .CloseOthersActive, title: "关闭其他标签")
         // Plan 428: 代码折叠(切换激活编辑器第 2 行的 fn 块)
         action (id: "view.fold",       handler: .ActFold,       title: "折叠切换")
         // PLAN-011 T-03/T-04: diff 链四命令（工具菜单同源；F7/Shift+F7
@@ -121,7 +126,8 @@ widget App {
                             menubar-item (title: "新建", icon: "file-plus", shortcut: "Ctrl+N") { onclick: .ActNew }
                             menubar-item (title: "打开…", icon: "folder-open", shortcut: "Ctrl+O") { onclick: .ActOpen }
                             menubar-item (title: "保存", icon: "save", shortcut: "Ctrl+S", enabled: .store.tab_count > 0) { onclick: .ActSave }
-                            menubar-item (title: "另存为…", icon: "save", enabled: .store.tab_count > 0) { onclick: .ActSaveAs }
+                            menubar-item (title: "另存为…", icon: "save", shortcut: "Ctrl+Shift+S", enabled: .store.tab_count > 0) { onclick: .ActSaveAs }
+                            menubar-item (title: "关闭标签", shortcut: "Ctrl+W") { onclick: .ActCloseActive }
                             menubar-separator
                             menubar-item (title: "退出", icon: "log-out", shortcut: "Alt+F4") { onclick: .ActQuit }
                         }
@@ -164,7 +170,34 @@ widget App {
                         menubar-content {
                             menubar-checkbox-item (title: "切换 Console", icon: "terminal", checked: .store.console_open, shortcut: "Ctrl+J") { onclick: .ActConsole }
                             menubar-item (title: "切换 Tab", shortcut: "Ctrl+D") { onclick: .ActSwitchTab }
+                            menubar-item (title: "下一标签", shortcut: "Ctrl+Tab") { onclick: .TabNext }
+                            menubar-item (title: "上一标签", shortcut: "Ctrl+Shift+Tab") { onclick: .TabPrev }
+                            menubar-item (title: "重开关闭标签", shortcut: "Ctrl+Shift+T") { onclick: .ReopenLastClosed }
+                            menubar-item (title: "关闭其他标签") { onclick: .CloseOthersActive }
+                            menubar-item (title: "切换软换行") { onclick: .PrefToggleWrap }
+                            menubar-item (title: "切换行号") { onclick: .PrefToggleLineNumbers }
+                            menubar-item (title: "切换空白标记") { onclick: .PrefToggleWhitespace }
+                            menubar-item (title: "使用空格缩进") { onclick: .PrefSpaces }
+                            menubar-item (title: "使用 Tab 缩进") { onclick: .PrefTabs }
+                            menubar-item (title: "Tab 宽度 2") { onclick: .PrefWidth2 }
+                            menubar-item (title: "Tab 宽度 4") { onclick: .PrefWidth4 }
+                            menubar-item (title: "Tab 宽度 8") { onclick: .PrefWidth8 }
                             menubar-item (title: "折叠切换", icon: "chevrons-down-up") { onclick: .ActFold }
+                        }
+                    }
+                    menubar-menu (value: "language") {
+                        menubar-trigger "语言"
+                        menubar-content {
+                            menubar-item (title: "自动语言") { onclick: .LangAuto }
+                            menubar-item (title: "AutoLang") { onclick: .LangAutoLang }
+                            menubar-item (title: "JSON") { onclick: .LangJson }
+                            menubar-item (title: "TOML") { onclick: .LangToml }
+                            menubar-item (title: "Markdown") { onclick: .LangMd }
+                            menubar-item (title: "Python") { onclick: .LangPy }
+                            menubar-item (title: "Rust") { onclick: .LangRust }
+                            menubar-item (title: "JavaScript") { onclick: .LangJs }
+                            menubar-item (title: "TypeScript") { onclick: .LangTs }
+                            menubar-item (title: "纯文本") { onclick: .LangPlain }
                         }
                     }
                     menubar-menu (value: "tools") {
@@ -209,11 +242,21 @@ widget App {
                     // reload 不救）、带参 onclick 实参归零。根视图 for +
                     // 裸循环索引 onclick=fif 结果面板同款已证面。上限 10
                     // 与 recents 契约一致）。
-                    text "最近文件" { style: "text-[11px] text-muted-foreground px-1 pt-2 tracking-wider" }
+                    row (style: "items-center justify-between px-1 pt-2") {
+                        text "最近文件" { style: "text-[11px] text-muted-foreground tracking-wider" }
+                        button (text: "清空最近") { onclick: .RecentClear
+                            style: "h-5 px-1 text-[10px] text-muted-foreground" }
+                    }
                     for ri, r in .store.recents {
-                        button (text: r.title, variant: "text") {
-                            onclick: .RecentOpen(ri)
-                            style: "h-6 px-1 text-[11px] text-muted-foreground justify-start w-full"
+                        row (style: "items-center w-full gap-0") {
+                            button (text: r.title, variant: "text") {
+                                onclick: .RecentOpen(ri)
+                                style: "h-6 px-1 text-[11px] text-muted-foreground justify-start flex-1 min-w-0"
+                            }
+                            button (text: "×", variant: "text") {
+                                onclick: .RecentRemove(ri)
+                                style: "h-6 w-5 px-0 text-[10px] text-muted-foreground shrink-0"
+                            }
                         }
                     }
                     if .store.recents_count == 0 {
@@ -272,30 +315,37 @@ widget App {
                         // 尚不可用于此（Plan 449 调查结论，见 README）。
                         for i, t in .store.tabs {
                             if i == .store.tab {
-                                // PLAN-695 T-12: 激活 tab 底 #1C1D24 → bg-card（卡片微浮 token，浅色白板）。
-                                row (style: "items-center bg-card") {
-                                    button (text: t.title, variant: "text") {
-                                        onclick: .TabActivate(i)
-                                        style: "h-8 px-3 text-[12px] text-foreground font-medium"
-                                    }
-                                    if t.dirty {
-                                        text "*" { style: warn_label }
-                                    }
-                                    button (variant: "text") {
-                                        icon (name: "x", style: "h-3 w-3 text-muted-foreground") {}
-                                        onclick: .CloseTab(i)
-                                        style: "h-7 w-6 px-0 py-0 mr-2"
+                                mouse-area (style: "w-44 h-8 shrink-0", onmousedown: .TabPress(i), onmousemove: .TabDragMove, onmouseup: .TabDragEnd(i), onmouseenter: .TabDragEnter(i)) {
+                                    row (style: "w-44 h-8 items-center bg-card") {
+                                        text "≡" { style: "text-[11px] text-muted-foreground px-1.5" }
+                                        button (text: t.title, variant: "text") {
+                                            onclick: .TabActivate(i)
+                                            oncontextmenu: .TabCtxMenu(i)
+                                            style: "h-8 px-3 text-[12px] text-foreground font-medium"
+                                        }
+                                        if t.dirty {
+                                            text "*" { style: warn_label }
+                                        }
+                                        button (variant: "text") {
+                                            icon (name: "x", style: "h-3 w-3 text-muted-foreground") {}
+                                            onclick: .CloseTab(i)
+                                            style: "h-7 w-6 px-0 py-0 mr-2"
+                                        }
                                     }
                                 }
                             }
                             if i != .store.tab {
-                                row (style: "items-center") {
-                                    button (text: t.title, variant: "text") {
-                                        onclick: .TabActivate(i)
-                                        style: "h-8 px-3 text-[12px] text-muted-foreground"
-                                    }
-                                    if t.dirty {
-                                        text "*" { style: warn_label }
+                                mouse-area (style: "w-44 h-8 shrink-0", onmousedown: .TabPress(i), onmousemove: .TabDragMove, onmouseup: .TabDragEnd(i), onmouseenter: .TabDragEnter(i)) {
+                                    row (style: "w-44 h-8 items-center") {
+                                        text "≡" { style: "text-[11px] text-muted-foreground px-1.5" }
+                                        button (text: t.title, variant: "text") {
+                                            onclick: .TabActivate(i)
+                                            oncontextmenu: .TabCtxMenu(i)
+                                            style: "h-8 px-3 text-[12px] text-muted-foreground"
+                                        }
+                                        if t.dirty {
+                                            text "*" { style: warn_label }
+                                        }
                                     }
                                 }
                             }
@@ -307,6 +357,18 @@ widget App {
                         }
                     }
                     col (style: "h-px w-full bg-border shrink-0")
+
+                    if .store.tab_ctx_open {
+                        row (style: "h-8 items-center gap-2 px-2 bg-muted/30 border-b border-border shrink-0 w-full") {
+                            text "标签菜单" { style: "text-[11px] text-muted-foreground" }
+                            button (text: "关闭其他标签") { onclick: .CloseOthersTabs
+                                style: "h-6 px-2 text-[11px]" }
+                            button (text: "关闭此标签") { onclick: .CloseCtxTab
+                                style: "h-6 px-2 text-[11px]" }
+                            button (text: "取消标签菜单") { onclick: .TabMenuCancel
+                                style: "h-6 px-2 text-[11px] text-muted-foreground" }
+                        }
+                    }
 
                     // PLAN-009 T-02: 查找栏（根视图——Plan 449 快照定位约束，
                     // tab 条与编辑区之间）。input 双向=T-00④ handler 首参形；
@@ -875,7 +937,7 @@ widget App {
                                 // false（T-00① 勘定现状恒 false=零动作注记，
                                 // 绑定防内核默认漂移；builder 默认 view.rs
                                 // :1921）。
-                                code_editor (key: t.key, lang: .store.lang_active, wrap: false, readonly: .store.editor_locked, style: "flex-1 w-full") {
+                                code_editor (key: t.key, lang: .store.lang_active, wrap: .store.pref_wrap, line_numbers: .store.pref_line_numbers, tab_width: .store.pref_tab_width, insert_spaces: .store.pref_insert_spaces, show_whitespace: .store.pref_whitespace, readonly: .store.editor_locked, style: "flex-1 w-full") {
                                     content: t.src
                                     // PLAN-035: single first-jump owner is explicit
                                     // `code_editor_search` (no `search:` prop binding).
@@ -1187,6 +1249,26 @@ widget App {
         // PLAN-010 T-03: 最近文件点击薄委托（裸循环索引载荷——根视图
         // for 内 button 的已证面，FifResultClick/TabActivate 同款）。
         .RecentOpen(i) -> { store.RecentOpenAt(i) }
+        .RecentRemove(i) -> { store.RecentRemoveAt(i) }
+        .RecentClear -> { store.RecentClear() }
+        .PrefToggleWrap -> { store.PrefToggleWrap() }
+        .LangAuto -> { store.SetManualLang("") }
+        .LangAutoLang -> { store.SetManualLang("auto") }
+        .LangJson -> { store.SetManualLang("json") }
+        .LangToml -> { store.SetManualLang("toml") }
+        .LangMd -> { store.SetManualLang("markdown") }
+        .LangPy -> { store.SetManualLang("python") }
+        .LangRust -> { store.SetManualLang("rust") }
+        .LangJs -> { store.SetManualLang("javascript") }
+        .LangTs -> { store.SetManualLang("typescript") }
+        .LangPlain -> { store.SetManualLang("plain") }
+        .PrefToggleLineNumbers -> { store.PrefToggleLineNumbers() }
+        .PrefToggleWhitespace -> { store.PrefToggleWhitespace() }
+        .PrefSpaces -> { store.PrefSetInsertSpaces(true) }
+        .PrefTabs -> { store.PrefSetInsertSpaces(false) }
+        .PrefWidth2 -> { store.PrefSetTabWidth(2) }
+        .PrefWidth4 -> { store.PrefSetTabWidth(4) }
+        .PrefWidth8 -> { store.PrefSetTabWidth(8) }
         // PLAN-011 T-02/T-04: diff 链薄委托。
         .DiffOpen -> { store.DiffOpen() }
         .DiffCompute -> { store.DiffCompute() }
@@ -1262,6 +1344,19 @@ widget App {
         .ActPaste -> { store.ActPaste() }
         .ActConsole -> { store.ActConsole() }
         .ActSwitchTab -> { store.ActSwitchTab() }
+        .ActCloseActive -> { store.ActCloseActive() }
+        .TabNext -> { store.TabNext() }
+        .TabPrev -> { store.TabPrev() }
+        .ReopenLastClosed -> { store.ReopenLastClosed() }
+        .CloseOthersActive -> { store.CloseOthersActive() }
+        .CloseOthersTabs -> { store.CloseOthersTabs() }
+        .CloseCtxTab -> { store.CloseCtxTab() }
+        .TabMenuCancel -> { store.TabMenuCancel() }
+        .TabPress(i) -> { store.TabPress(i) }
+        .TabDragMove(x, y) -> { store.TabDragMove(x, y) }
+        .TabDragEnter(i) -> { store.TabDragEnter(i) }
+        .TabDragEnd(i) -> { store.TabDragEnd(i) }
+        .TabCtxMenu(i) -> { store.TabCtxMenu(i) }
         .ActFold -> { store.ActFold() }
         .ActAbout -> { store.ActAbout() }
         .TreeToggle(id) -> { store.TreeToggle(id) }
