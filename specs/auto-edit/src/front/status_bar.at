@@ -55,6 +55,10 @@ widget StatusBar {
                 if .store.draft_warn != "" {
                     text .store.draft_warn { style: "text-[11px] text-amber-400" }
                 }
+                // PLAN-036: 视图/缩进偏好文件的回退与写入失败提示（正文保存不受影响）。
+                if .store.prefs_notice != "" {
+                    text .store.prefs_notice { style: "text-[11px] text-amber-400" }
+                }
 
                 text "${.store.line}:${.store.col}" {
                     style: "text-[11px] text-muted-foreground ml-auto"

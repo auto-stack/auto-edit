@@ -3025,7 +3025,20 @@ store EditorStore {
                 var body str = "{\"wrap\":" + jbool(.pref_wrap) + ",\"line_numbers\":" + jbool(.pref_line_numbers) + ",\"whitespace\":" + jbool(.pref_whitespace) + ",\"insert_spaces\":" + jbool(.pref_insert_spaces) + ",\"tab_width\":" + .pref_tab_width.str() + "}"
                 try {
                     write_text(.prefs_path, body).wait
-                    .prefs_notice = ""
+                    // PLAN-036: a rejected/failed write does not always throw —
+                    // verify the file really holds what was meant to be saved.
+                    if !exists(.prefs_path).wait {
+                        .prefs_notice = "偏好写入失败，正文保存不受影响"
+                        console_log("prefs: write failed (file missing)")
+                    } else {
+                        let back str = read_text(.prefs_path).wait
+                        if back != body {
+                            .prefs_notice = "偏好写入失败，正文保存不受影响"
+                            console_log("prefs: write failed (content mismatch)")
+                        } else {
+                            .prefs_notice = ""
+                        }
+                    }
                 } catch {
                     .prefs_notice = "偏好写入失败，正文保存不受影响"
                     console_log("prefs: write failed")

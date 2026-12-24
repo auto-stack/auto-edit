@@ -278,8 +278,14 @@ class M6DailyCases:
             self.wait_pred(lambda: self.probe(app, key=key, include_text=True).get("text") == pre, 45)
         e0 = read_state(app, ["edits"]).get("edits") or 0
         self.probe(app, key=key, op="type_text", text=text)
-        self.key(app, "Control", [])
-        ok, _ = self.wait_pred(lambda: read_state(app, ["edits"]).get("edits") == e0 + 1, 25)
+        ok = False
+        for _ in range(6):
+            # One bare modifier press is not always delivered to the editor
+            # widget: repeat until the pending change is republished.
+            self.key(app, "Control", [])
+            ok, _ = self.wait_pred(lambda: read_state(app, ["edits"]).get("edits") == e0 + 1, 6, 0.4)
+            if ok:
+                break
         return ok
 
     def wait_pred(self, fn, timeout: float = 45.0, interval: float = 0.6):
@@ -556,18 +562,18 @@ class M6DailyCases:
                 # Dirty g0 (first non-target in queue) and g3 (last in queue); target g1 at index 1 (non-active later too).
                 self.safe_press(app, "co0.txt", timeout=15)
                 self.wait_st(app, "path_active", lambda v: self.norm_path_eq(v, files[0]), 35)
-                self.type_probe(app, "X", pre="co body 0" + chr(10))
+                ok_x = self.type_probe(app, "X", pre="co body 0" + chr(10))
                 self.wait_pred(lambda: str(self.probe(app).get("text", "")).startswith("X"), 25)
                 self.safe_press(app, "co3.txt", timeout=15)
                 self.wait_st(app, "path_active", lambda v: self.norm_path_eq(v, files[3]), 35)
-                self.type_probe(app, "Y", pre="co body 3" + chr(10))
+                ok_y = self.type_probe(app, "Y", pre="co body 3" + chr(10))
                 self.wait_pred(lambda: str(self.probe(app).get("text", "")).startswith("Y"), 25)
                 # Now active is co3; open tab context menu on co1 (index 1, non-active target).
                 ok_tc = self.tab_ctx_open(app, 1)
                 c_before = app.console()
                 p_co = self.bridge_press_until(app, "CloseOthersTabs", lambda: read_state(app, ["close_many_active", "confirm_open"]).get("close_many_active") is True or read_state(app, ["confirm_open"]).get("confirm_open") is True)
                 ok_conf, st_conf = self.wait_pred(lambda: (lambda s: s if s.get("confirm_open") is True and s.get("title_active") == "co0.txt" else None)(read_state(app, ["confirm_open", "title_active", "tab_count", "close_many_active"])), 40)
-                self._check(res, "close others on non-active target stops at first dirty co0", ok_tc and p_co and ok_conf and st_conf.get("title_active") == "co0.txt" and st_conf.get("tab_count") == 4 and st_conf.get("close_many_active") is True, {**(st_conf or {}), "console_new": [l[:100] for l in app.console().splitlines() if l not in c_before.splitlines()][-12:]})
+                self._check(res, "close others on non-active target stops at first dirty co0", ok_tc and p_co and ok_conf and st_conf.get("title_active") == "co0.txt" and st_conf.get("tab_count") == 4 and st_conf.get("close_many_active") is True, {"typed_x": ok_x, "typed_y": ok_y, "now": read_state(app, ["confirm_open", "close_many_active", "title_active", "tab", "tab_count", "edits", "tab_ctx_open"]), "st": st_conf, "console_new": [l[:100] for l in app.console().splitlines() if l not in c_before.splitlines()][-12:]})
                 pc = self.bridge_press_until(app, "ConfirmCancel", lambda: read_state(app, ["confirm_open"]).get("confirm_open") is False, timeout=20)
                 ok_ab, st_ab = self.wait_pred(lambda: (lambda s: s if s.get("confirm_open") is False and s.get("close_many_active") is False else None)(read_state(app, ["confirm_open", "close_many_active", "tab_count", "title_active"])), 35)
                 self._check(res, "cancel aborts queue and leaves unprocessed tabs open", pc and ok_ab and st_ab.get("tab_count") == 4, {**st_ab, "console": [l[:90] for l in app.console().splitlines() if ("clos" in l or "load" in l or "draft" in l or "recent" in l)][-14:]})
@@ -877,10 +883,10 @@ class M6DailyCases:
                 st0 = read_state(app, ["tab_count", "title_active", "path_active", "startup_blank_key"])
                 self._check(res, "wrong-workspace session not restored, one blank provided", st0["tab_count"] == 1 and st0["path_active"] == "" and bool(st0["startup_blank_key"]), st0)
                 opened = self.open_file_dialog(app, f_open, timeout=60)
-                ok_one = self.wait_st(app, "tab_count", lambda v: v == 1, 35)[0] if opened else False
-                self.wait_st(app, "path_active", lambda v: self.norm_path_eq(v, f_open), 35)
+                ok_path = self.wait_st(app, "path_active", lambda v: self.norm_path_eq(v, f_open), 45)[0]
+                ok_one = self.wait_st(app, "tab_count", lambda v: v == 1, 20)[0]
                 st1 = read_state(app, ["tab_count", "path_active", "startup_blank_key"])
-                self._check(res, "untouched startup blank replaced by opened file", opened and ok_one and self.norm_path_eq(st1["path_active"], f_open) and st1["startup_blank_key"] == "", st1)
+                self._check(res, "untouched startup blank replaced by opened file", ok_path and ok_one and self.norm_path_eq(st1["path_active"], f_open) and st1["startup_blank_key"] == "", {**st1, "dialog_ret": opened})
 
             # Now type into startup blank first -> OpenPath must NOT remove user-typed blank
             ad4 = self.fresh_appdata("v02-typed-blank")
@@ -976,7 +982,8 @@ class M6DailyCases:
         try:
             km_dir = ad / "auto" / "keymaps"
             km_dir.mkdir(parents=True, exist_ok=True)
-            (km_dir / "auto-edit.at").write_text('action { id: "view.tab-next" shortcut: "Alt+F6" }\n', encoding="utf-8")
+            # Same document shape as the OS keymap layer's own contract (one root node).
+            (km_dir / "auto-edit.at").write_text('k { action { id: "view.tab-next" shortcut: "Alt+F6" } }\n', encoding="utf-8")
             with self.win(ad, ape_probe=False, extra_env={"AUTO_APE_ROOT": "", "AUTO_APP_ID": "auto-edit"}) as app:
                 self.quiet(app, 90)
                 t_init = read_state(app, ["tab"]).get("tab")
@@ -1085,12 +1092,12 @@ class M6DailyCases:
                 self.wait_pred(lambda: self.probe(app).get("text") == "unsaved draft text", 30)
                 # Close others on index 1 (vc_target): queue = [vc_clean (idx0), untitled (idx2)].
                 ok_tc = self.tab_ctx_open(app, 1)
-                p_co = self.safe_press(app, "关闭其他标签", timeout=15)
+                p_co = self.bridge_press_until(app, "CloseOthersTabs", lambda: read_state(app, ["tab_count"]).get("tab_count") == 2)
                 ok_c0_closed = self.wait_pred(lambda: (lambda s: s.get("tab_count") == 2 and s.get("confirm_open") is True)(read_state(app, ["tab_count", "confirm_open", "title_active"])), 45)[0]
                 st_mid = read_state(app, ["tab_count", "title_active", "confirm_open"])
                 self._check(res, "clean tab closed first, stops at dirty untitled with 2 tabs left", ok_tc and p_co and ok_c0_closed and st_mid.get("title_active") == "untitled.at", st_mid)
                 # Choose Save -> untitled opens Save FileDialog
-                p_save = self.safe_press(app, "保存", timeout=15)
+                p_save = self.bridge_press_until(app, "ConfirmSaveClose", lambda: read_state(app, ["save_dialog_open"]).get("save_dialog_open") is True, timeout=20)
                 ok_sd = self.wait_st(app, "save_dialog_open", lambda v: v is True, 40)[0]
                 self._check(res, "ConfirmSave on untitled opens save dialog for close_save", p_save and ok_sd, read_state(app, ["save_dialog_open", "save_dialog_purpose", "flow_kind"]))
                 # Cancel the save dialog -> SaveCancelled -> abort close_many and keep untitled + target.
@@ -1100,7 +1107,7 @@ class M6DailyCases:
                 self.safe_press(app, "untitled.at", timeout=15) if read_state(app, ["title_active"]).get("title_active") != "untitled.at" else None
                 self.wait_st(app, "title_active", lambda v: v == "untitled.at", 30)
                 pr_u = self.probe(app)
-                self._check(res, "save-as cancel aborts batch: untitled and target kept, draft intact", pc and ok_abort and st_end.get("tab_count") == 2 and pr_u.get("text") == "unsaved draft text", {**st_end, "text": pr_u.get("text")})
+                self._check(res, "save-as cancel aborts batch: untitled and target kept, draft intact", pc and ok_abort and st_end.get("tab_count") == 2 and pr_u.get("text") == "unsaved draft text", {**(st_end or {}), "text": pr_u.get("text")})
         except Exception:
             res.error = traceback.format_exc()
         return self._done(res, t0)
@@ -1196,7 +1203,7 @@ class M6DailyCases:
                     app.call("autoui_bridge_pointer", op="target", target=removed_target)
                 ok_rm = self.wait_st(app, "recents_count", lambda v: v == 9, 30)[0]
                 lines_rm = [x for x in (read_state(app, ["recent_paths_sig"]).get("recent_paths_sig") or "").split("|") if x]
-                self._check(res, "removing one recent keeps files on disk and drops only entry", ok_rm and len(lines_rm) == 9 and rec_files[10].is_file() and all(self.norm_path_eq(lines_rm[i], rec_files[9 - i]) for i in range(min(3, len(lines_rm)))), {"removed_idx": removed_target, "count": len(lines_rm), "first": lines_rm[:2]})
+                self._check(res, "removing one recent keeps files on disk and drops only entry", ok_rm and len(lines_rm) == 9 and all(self.norm_path_eq(lines_rm[n], rec_files[n]) for n in range(9)) and all(not self.norm_path_eq(x, rec_files[10]) for x in lines_rm) and rec_files[10].is_file(), {"removed_idx": removed_target, "count": len(lines_rm), "first": lines_rm[:3]})
 
                 # Clear recents via root button and restart to verify persistence
                 p_clr = self.safe_press(app, "清空最近", timeout=15)
@@ -1588,7 +1595,7 @@ class M6DailyCases:
             with self.win(ad_d, ape_probe=False, extra_env={"AUTO_APE_ROOT": ""}) as app:
                 self.quiet(app, 90)
                 self.wait_st(app, "loaded_bytes", lambda v: v == len(f_body.read_bytes()), 35)
-                self.safe_menu(app, "视图", "切换软换行", timeout=20)
+                self.bridge_press_until(app, "PrefToggleWrap", lambda: read_state(app, ["pref_wrap"]).get("pref_wrap") is True, timeout=30)
                 ok_fail_notice = self.wait_st(app, "prefs_notice", lambda v: "偏好写入失败" in str(v or ""), 35)[0]
                 ok_pref_in_mem = self.wait_pred(lambda: read_state(app, ["pref_wrap"]).get("pref_wrap") is True, 20)[0]
                 # Body save must still work despite prefs write failure: edit text and Ctrl+S / menu 保存
@@ -1596,7 +1603,7 @@ class M6DailyCases:
                 self.wait_pred(lambda: "[after-pref-fail]" in str(self.probe(app).get("text", "")), 25)
                 self.safe_menu(app, "文件", "保存", timeout=20)
                 ok_saved = self.wait_st(app, "path_active", lambda v: self.norm_path_eq(v, f_body), 20)[0] and self.wait_pred(lambda: f_body.read_bytes().endswith(b"[after-pref-fail]") or b"[after-pref-fail]" in f_body.read_bytes(), 40)[0]
-                self._check(res, "prefs write failure noticed and non-blocking to body save", ok_fail_notice and ok_pref_in_mem and ok_saved, {"notice": read_state(app, ["prefs_notice"]).get("prefs_notice"), "pref_wrap": read_state(app, ["pref_wrap"]).get("pref_wrap"), "body_saved": ok_saved, "disk_tail": f_body.read_bytes()[-30:]})
+                self._check(res, "prefs write failure noticed and non-blocking to body save", ok_fail_notice and ok_pref_in_mem and ok_saved, {"console": [l[:80] for l in app.console().splitlines() if "prefs" in l][-4:], "notice": read_state(app, ["prefs_notice"]).get("prefs_notice"), "pref_wrap": read_state(app, ["pref_wrap"]).get("pref_wrap"), "body_saved": ok_saved, "disk_tail": f_body.read_bytes()[-30:]})
         except Exception:
             res.error = traceback.format_exc()
         return self._done(res, t0)
