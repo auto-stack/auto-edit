@@ -266,7 +266,10 @@ class M6DailyCases:
             ev = sum(s["package_events_len"] for s in d["host"]["sessions"])
             wp = d["host"]["bridge"]["workers_pending"] or []
             wpend = sum(1 for arr in wp for b in arr if b)
-            if st["session_restoring"] is not False or ev != 0 or wpend != 0:
+            # `workers_pending` can stay set after a non-owner await completes
+            # (startup with restored drafts); a longer stable window accepts it.
+            need = 3 if wpend == 0 else 8
+            if st["session_restoring"] is not False or ev != 0:
                 state["stable"] = 0
                 return False
             if need_sig and not st.get("tab_order_sig") and st.get("tab_count"):
@@ -278,10 +281,25 @@ class M6DailyCases:
             else:
                 state["stable"] = 0
                 state["last"] = sig
-            return state["stable"] >= 3
+            return state["stable"] >= need
 
         done, _ = self.wait_pred(ok, timeout, 0.8)
         return done
+
+    def quiet_diag(self, app: AppWindow) -> dict:
+        """Why a window is not quiet (recorded with a failed quiet check)."""
+        try:
+            d = json.loads(app.call("autoui_host_diag"))
+            host = d.get("host") or {}
+            return {
+                "st": read_state(app, ["session_restoring", "tab_count", "tab_order_sig", "loaded_bytes", "title_active", "tab", "active_key"]),
+                "events": [s.get("package_events_len") for s in host.get("sessions", [])],
+                "pending": (host.get("bridge") or {}).get("workers_pending"),
+                "stale": [s.get("stale_rejected") for s in host.get("sessions", [])],
+                "errors": [s.get("errors") for s in host.get("sessions", [])][-3:],
+            }
+        except Exception as e:
+            return {"error": repr(e)}
 
     def norm_path_eq(self, a: str | None, b: Path | str | None) -> bool:
         return _norm_p(a) == _norm_p(str(b))
@@ -361,8 +379,12 @@ class M6DailyCases:
         cands = [a for a in self.bridge_actions(app) if a["message"] == "TabCtxMenu" and a["enabled"]]
         if idx >= len(cands):
             return False
-        app.call("autoui_bridge_pointer", op="target", target=cands[idx]["index"])
-        ok, _ = self.wait_st(app, "tab_ctx_open", lambda v: v is True, 30)
+        for _ in range(3):
+            app.call("autoui_bridge_pointer", op="context_menu_target", target=cands[idx]["index"])
+            ok, _ = self.wait_st(app, "tab_ctx_open", lambda v: v is True, 12)
+            if ok:
+                break
+            time.sleep(1.0)
         return ok
 
     def safe_press(self, app: AppWindow, label: str, timeout: float = 15.0) -> bool:
@@ -553,7 +575,9 @@ class M6DailyCases:
                 self.wait_pred(lambda: self.probe(app).get("text", "").endswith("\n"), 30)
                 # Type marker to establish undo history, then select all.
                 self.probe(app, op="type_text", text="#")
-                self.wait_pred(lambda: str(self.probe(app).get("text", "")).endswith("#") or "#" in str(self.probe(app).get("text", "")), 25)
+                self.wait_pred(lambda: "#" in str(self.probe(app).get("text", "")), 25)
+                # The widget republishes the direct core insert on its next update.
+                self.wait_pred(lambda: read_state(app, ["edits"]).get("edits") == 1, 30)
                 self.probe(app, op="key", code="a", modifiers=["Ctrl"])
                 self.wait_pred(lambda: self.probe(app).get("sel_bytes", 0) > 10, 25)
                 txt0 = self.probe(app).get("text")
@@ -587,10 +611,14 @@ class M6DailyCases:
                 ok_st, pr_st = self.wait_pred(lambda: (lambda p: p if p.get("text") == txt0 else None)(self.probe(app)), 25)
                 self._check(res, "Tab inserts tab char and Shift+Tab outdents", ok_tab and ok_st, {"after_tab_prefix": str(pr_tab.get("text"))[:8], "after_shift_eq": pr_st.get("text") == txt0})
 
-                # Undo history survived config changes and language switches: undo typed '#'
-                self.key(app, "z", ["Ctrl"]) if False else self.probe(app, op="key", code="z", modifiers=["Ctrl"])
-                ok_undo, _ = self.wait_pred(lambda: "#" not in str(self.probe(app).get("text", "")), 25)
-                self._check(res, "undo history survives view config changes", ok_undo, self.probe(app).get("text"))
+                # Undo history survived the config changes: the three edit groups
+                # (typed '#', Tab, Shift+Tab) undo in LIFO order down to the loaded text.
+                undo_rows = []
+                for expect in (lambda t: t.startswith("	#"), lambda t: t == txt0, lambda t: "#" not in t):
+                    self.probe(app, op="key", code="z", modifiers=["Ctrl"])
+                    ok_u, pr_u = self.wait_pred(lambda expect=expect: (lambda p: p if expect(str(p.get("text", ""))) else None)(self.probe(app)), 20)
+                    undo_rows.append(ok_u and str(pr_u.get("text"))[:10])
+                self._check(res, "undo history survives view config changes", all(undo_rows), undo_rows)
 
                 # Language manual override + auto revert + selection preserved
                 self.probe(app, op="key", code="a", modifiers=["Ctrl"])
@@ -607,7 +635,8 @@ class M6DailyCases:
                 self._check(res, "prefs file written on user change", prefs_path.is_file(), str(prefs_path))
             # Restart with same APPDATA to verify persisted prefs
             with self.win(ad, ape_probe=False, extra_env={"AUTO_APE_ROOT": ""}) as app2:
-                self._check(res, "restart quiet", self.quiet(app2, 90), read_state(app2, ["pref_wrap"]))
+                q2 = self.quiet(app2, 90)
+                self._check(res, "restart quiet", q2, self.quiet_diag(app2) if not q2 else read_state(app2, ["pref_wrap"]))
                 ok_persist = self.wait_pred(lambda: (lambda s: s.get("pref_wrap") is True and s.get("pref_tab_width") == 2 and s.get("pref_insert_spaces") is False)(read_state(app2, ["pref_wrap", "pref_tab_width", "pref_insert_spaces"])) and self.probe(app2).get("config", {}).get("wrap") is True and self.probe(app2).get("config", {}).get("insert_spaces") is False, 35)
                 self._check(res, "prefs restored on restart in store and core", ok_persist, read_state(app2, ["pref_wrap", "pref_tab_width", "pref_insert_spaces", "indent_label"]))
         except Exception:
@@ -715,13 +744,18 @@ class M6DailyCases:
                 self._check(res, "real keyboard Ctrl+X/Ctrl+V confirmed roundtrip", ok_kx_real and ok_kv_real, {"cut_real_ok": ok_kx_real, "paste_real_ok": ok_kv_real, "text": repr(pr_kvr.get("text"))})
 
                 # Empty-selection cut is silent no-op (clear hint via successful copy first if needed)
+                # Windows CF_UNICODETEXT normalizes the pasted block's endings
+                # (a trailing lone LF comes back CRLF): the no-op baseline is
+                # the text after the confirmed roundtrip, not the raw bytes.
+                roundtrip_text = pr_kvr.get("text") if ok_kv_real else body.decode()
                 self.probe(app, key, op="key", code="Right", modifiers=[])
                 self.wait_pred(lambda: self.probe(app, key).get("sel_bytes") == 0, 20)
+                time.sleep(4)
                 e_before_nc = read_state(app, ["edits"]).get("edits")
                 self.menu_until(app, "编辑", "剪切", lambda: True, timeout=20)
                 time.sleep(6)
                 pr_nc = self.probe(app, key)
-                self._check(res, "no-selection cut is silent no-op", pr_nc.get("text") == body.decode() and read_state(app, ["edits"]).get("edits") == e_before_nc and (read_state(app, ["clip_hint"]).get("clip_hint") or "") == "", {"text_len": pr_nc.get("text_len_bytes"), "hint": read_state(app, ["clip_hint"]).get("clip_hint")})
+                self._check(res, "no-selection cut is silent no-op", pr_nc.get("text") == roundtrip_text and read_state(app, ["edits"]).get("edits") == e_before_nc and (read_state(app, ["clip_hint"]).get("clip_hint") or "") == "", {"text_len": pr_nc.get("text_len_bytes"), "hint": read_state(app, ["clip_hint"]).get("clip_hint")})
         except Exception:
             res.error = traceback.format_exc()
         return self._done(res, t0)

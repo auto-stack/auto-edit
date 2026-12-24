@@ -1630,6 +1630,11 @@ store EditorStore {
                         }
                     }
                 }
+                // Restored drafts may have added tabs: persist the resulting
+                // list (untitled and dirty state still stay out of it).
+                if recs.len() > 0 {
+                    store.SessionSave()
+                }
             }
             .console = console_lines()
         }
