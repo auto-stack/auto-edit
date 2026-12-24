@@ -827,7 +827,11 @@ def run_tests(mcp_url, proc):
             # reload via the MCP tool, expect it in the next snapshot.
             # PLAN-630 T-03: 菜单已迁移声明式组件（不随 actions 热重载），
             # toolbar 仍为 actions 合成 → 热重载锚移到 toolbar。
-            modified = config_backup.replace(
+            # A Windows checkout keeps CRLF in the working copy: match the
+            # anchors on the LF-normalised text and write back in the file's
+            # own line endings.
+            src_eol = "\r\n" if "\r\n" in config_backup else "\n"
+            modified = config_backup.replace("\r\n", "\n").replace(
                 "    actions {\n",
                 "    actions {\n        action (id: \"help.t10\", handler: .ActAbout, title: \"T10 重载项\")\n",
                 1,
@@ -838,7 +842,7 @@ def run_tests(mcp_url, proc):
             )
             assert "help.t10" in modified, "app.at actions-block anchors not found"
             with open(config_file, "w", encoding="utf-8", newline="") as f:
-                f.write(modified)
+                f.write(modified.replace("\n", src_eol))
             try:
                 mcp10.call("action_config_reload")
                 # Plan 451: 重建经 500ms tick -> gen-check -> view_dirty 链,
