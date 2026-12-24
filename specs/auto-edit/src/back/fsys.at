@@ -345,7 +345,7 @@ pub fn sync_copy_impl(src str, dst str, is_dir bool) bool {
         return false
     }
     try {
-        var data list = File.read_bytes(src)
+        var data = File.read_bytes(src)
         File.write_bytes(dst, data)
         return File.exists(dst)
     } catch {

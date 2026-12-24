@@ -3240,7 +3240,7 @@ store EditorStore {
                 .plugin_tab_err = d.err ?? ""
                 .plugin_tab_status = d.status ?? ""
                 .plugin_tab_title = d.title ?? .plugin_tab_title
-                let v = d.vobj
+                let v = json.to_value(json.stringify(d.vobj))
                 let cols = v.columns ?? []
                 var k int = 0
                 while k < cols.len() {
@@ -5558,10 +5558,10 @@ store EditorStore {
                         if raw != "" {
                             let v = json.to_value(raw)
                             .lsp_err = v.err ?? ""
-                            var edits = v.edits ?? []
+                            var lsp_edits = v.edits ?? []
                             var ecnt int = 0
                             var ejson str = ""
-                            for ed in edits {
+                            for ed in lsp_edits {
                                 let es int = ed.start ?? 0
                                 let ee int = ed.end ?? es
                                 let nt str = ed.new_text ?? ""
@@ -5674,8 +5674,9 @@ store EditorStore {
         }
         .ApeFoldToggleFirst -> {
             if .tab >= 0 && .tab < .tabs.len() && .tabs[.tab].loaded && .ape_fold_first_start >= 0 {
-                code_editor_fold_toggle(.tabs[.tab].key, .ape_fold_first_start)
-                .fold_hidden = code_editor_fold_hidden_count(.tabs[.tab].key)
+                let fold_key str = .tabs[.tab].key
+                code_editor_fold_toggle(fold_key, .ape_fold_first_start)
+                .fold_hidden = code_editor_fold_hidden_count(fold_key)
             }
         }
         .ApeDecorationsRefresh -> {
