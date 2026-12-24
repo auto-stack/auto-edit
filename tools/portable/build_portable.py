@@ -383,8 +383,18 @@ def stage_build() -> tuple[int, dict]:
                            "first_error": first_error[:200]}
     exe = ws / "target" / "release" / EXE_NAME
     if not exe.exists():
-        _log(f"FATAL: 构建绿但产物缺席（{exe}）")
-        return EXIT_FAIL, {"build_log": str(log)}
+        release_dir = ws / "target" / "release"
+        candidates = [
+            p for p in release_dir.glob("auto-edit*.exe")
+            if p.is_file() and p.name != EXE_NAME
+            and not p.stem.endswith("-back")
+        ]
+        if len(candidates) == 1:
+            shutil.copy2(candidates[0], exe)
+            _log(f"build：产物名 {candidates[0].name} → 规范名 {EXE_NAME}")
+        else:
+            _log(f"FATAL: 构建绿但产物缺席（{exe}）；候选={[p.name for p in candidates]}")
+            return EXIT_FAIL, {"build_log": str(log)}
     size = exe.stat().st_size
     _log(f"build 绿：{exe} = {size:,} B")
     return EXIT_OK, {"build_log": str(log), "size_bytes": size}
