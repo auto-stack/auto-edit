@@ -426,3 +426,44 @@ JSON 与 Python 本地包使用 `treesitter_query` 载荷绑定宿主内置 `jso
 - **每文档字节元数据**：每标签独立保存 `bom`（仅识别单个 U+FEFF）、`eol`（`lf`/`crlf`/`cr`/`mixed`）、`readonly`/`ro_reason`（含 `missing`/`encoding`/`io`）、`big`（`>= 52,428,800` 字节）及磁盘基线 `disk_*`；不再使用全局多字符 `bom_prefix`。
 - **草稿恢复与清理**：编辑后 2 个根 Tick（800 ms，最长约 1.6 s）经 `DraftTick`/`DraftFlushAll`/`DraftBackupAt` 写盘到 `AUTO_EDIT_STATE_DIR` 或 `%LOCALAPPDATA%/auto-edit-state`（`ws_<hash>/index.json` + `index.prev.json` + `docs/<doc_hash>/vN.dat`）；旧 `auto-edit-session.json` 保持可读且不嵌未保存正文。成功保存或显式放弃后清理对应版本。
 - **关闭与退出续行**：单页关闭与退出（`QuitSaveClose` / `QuitContinueFlow`）按 `doc_id` 顺序处理；失败、冲突、取消或无路径稿未选路径均阻止对应关闭/退出并聚焦该文档，不丢稿、不重复写已成功文件。完整不变量见 [document-safety.md](document-safety.md)。
+
+## 启动恢复、日常标签命令、最近与重开、视图偏好（PLAN-036 / M6，SD-01）
+
+> 来源：PLAN-036 T-04～T-08 + `src/front/editor_store.at`、`app.at`、
+> `status_bar.at`；auto-ui `code_editor/core/{mod,m5}.rs`、`ace_package_bridge`。
+> 验收：`specs/auto-edit/tests/m6_daily_editing.py`（core 在 av/merged 通过；
+> 其余组合、full 与人工实窗见计划 §9 的未完成项）。
+
+- **启动顺序**：初始模型不预填正文。先读匹配工作区的会话并恢复草稿，再处理显式
+  打开请求；无可恢复页面且无打开目标时只建一个干净、无路径、纯文本的空稿
+  （`startup_blank_key`，显式打开时若仍未改动则移除）。运行期间关到零页合法，
+  `Ctrl+N` 无条件新建独立文档。
+- **重复装载保护**：懒装载标签被再次激活时可能到达第二次装载请求。宿主
+  `code_editor_document_load` 记录每个 `(key, doc_id, gen)` 装载完成时的版本；
+  同一文档代次的版本已推进（用户在首次装载后输入过）时返回 `status: "kept"`
+  并保留正文，store 将该页按已就绪处理。草稿恢复结束后调用 `SessionSave`
+  落盘新增的页。
+- **标签命令**：`view.tab-next`/`view.tab-prev`（`Ctrl+Tab`/`Ctrl+Shift+Tab`）
+  按当前可见顺序循环，零页与单页为空操作；`file.close-tab`（`Ctrl+W`）复用
+  `CloseTab`；`file.save-as` 补 `Ctrl+Shift+S`。`Ctrl+D` 的既有切换保留。
+- **标签菜单与关闭队列**：标签 `oncontextmenu: .TabCtxMenu(i)` 打开标签条内
+  菜单（关闭其他/关闭此标签/取消）。“关闭其他”以右键目标为保留页，冻结其余页
+  的 `doc_id` 顺序进入 `close_queue`，逐页走现有 `CloseTab` 流程：干净页直接
+  关闭，脏页停下确认并聚焦该页；保存失败、取消立即 `AbortCloseMany`（已关闭的
+  页不回滚，未处理页原样保留）。
+- **重开与最近**：`view.reopen-closed`（`Ctrl+Shift+T`）弹出窗口内后进先出的
+  `reopen_stack`（至多 50 条，仅记录带原路径的成功关闭，保存路径、光标；明确
+  放弃的脏稿不入栈）。缺失文件跳过并提示，已开则激活。最近文件支持
+  `RecentRemoveAt`（移除单项，不删磁盘内容）与 `RecentClear`（清空本应用列表），
+  均写回会话。
+- **拖动重排**：`TabPress`/`TabDragMove`/`TabDragEnter`/`TabDragEnd` 以稳定
+  `key` 重排 `.tabs`，不调用 `RemoveAt`、不释放文档；显示顺序经 `SessionSave`
+  进入会话，`tab_order_sig` 供测试观测。确认框、保存或退出流程进行中拒绝重排。
+- **视图与缩进偏好**：`pref_wrap`、`pref_line_numbers`、`pref_whitespace`、
+  `pref_insert_spaces`、`pref_tab_width`（2/4/8）保存于
+  `%APPDATA%/auto-edit-prefs.json`。装载时校验：损坏回退默认并提示“偏好文件
+  损坏”，非法宽度回退 4，未知字段忽略；写入失败只提示“偏好写入失败，正文
+  保存不受影响”。
+- **语言选择**：“语言”菜单写每文档 `manual_lang`（空串=随会话的自动模式），
+  `SyncByteMeta` 按大小写归一的后缀选择宿主语言（`.at`→AutoLang、`.json`、
+  `.toml`、`.md`、`.py`、`.rs`、`.js`、`.ts`，其余纯文本），随会话恢复。

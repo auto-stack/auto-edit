@@ -44,3 +44,23 @@ actions 块仍负责快捷键三源绑定。
 - **新增动作与快捷键**：`edit.find-prev` → `.FindPrev`（`Shift+F3`）、`edit.goto-line` → `.GotoOpen`（`Ctrl+G`）、`edit.escape` → `.ActEscape`（`Escape`）。`diff.close` 移出独立 `Escape` 快捷键，统一交由 `.ActEscape` 消费。
 - **Escape 优先级**：模态确认/覆盖层 > 跳转栏（`goto_open`）> 查找栏（`find_open`）> Diff 视图（`diff_open`）。编辑器在非 Vi 透传态且无活跃 IME `preedit` 时放行 `Escape` 冒泡至应用层；`Escape` 不加入 `is_global_shortcut_when_captured`。
 - **按键归一与焦点**：`auto-ui` `ace_actions::normalize_shortcut` 保留 `Shift+` 前缀（区分 `F3`/`Shift+F3`、`F7`/`Shift+F7`、`Ctrl+F`/`Ctrl+Shift+F`）；`devtools.rs::component_shortcut_key` 与 `is_global_shortcut_when_captured` 覆盖 `F1`–`F12`、`Shift+F3`/`F7`、`Ctrl+Shift+F`、`Ctrl+G`/`O`/`S` 等全局快捷键。查询框 `onenter` 触发 `.FindNext`，正文 Enter 仍负责换行；IME 组合输入确认先交给输入法。
+
+## 标签上下文菜单、右键实参与跨帧事件身份（PLAN-036 / M6，SD-02）
+
+- **新增动作与快捷键**：`file.close-tab` → `.ActCloseActive`（`Ctrl+W`，
+  `enabled_if: ".store.tab_count > 0"`）、`view.tab-next` → `.TabNext`
+  （`Ctrl+Tab`）、`view.tab-prev` → `.TabPrev`（`Ctrl+Shift+Tab`）、
+  `view.reopen-closed` → `.ReopenLastClosed`（`Ctrl+Shift+T`）、
+  `tab.close-others` → `.CloseOthersActive`；`file.save-as` 补 `Ctrl+Shift+S`。
+  菜单项与 `actions` 声明共用同一处理器，用户键位覆盖照旧生效。
+- **右键事件实参**：受检 `oncontextmenu` 事件向处理器传指针坐标 `(x, y)`
+  （如 `.EditorCtx(x, y)`，无捕获实参）。处理器声明了捕获自视图作用域的实参
+  （标签的 `.TabCtxMenu(i)`）时，事件携带作者实参，与其 `onclick` 一致——
+  此前坐标覆盖了标签序号，标签右键菜单无法定位到目标。
+- **跨帧事件身份**：无 queued-control 的受检事件（编辑器 `oninput`/`oncursor`、
+  右键）入队时记录 `(node, instance, message, source)`。帧已推进时按该身份在
+  新帧中重新定位，且要求唯一；找不到即计为 stale 丢弃。不再用旧索引在新帧中
+  取事件（旧索引可能指向另一个处理器）。
+- **测试通道**：`AUTOUI_TEST_FIXTURES=1` 下
+  `autoui_bridge_pointer op=context_menu_target&target=<动作序号>` 对指定的
+  参数化 `oncontextmenu` 动作投递一次右键事件。

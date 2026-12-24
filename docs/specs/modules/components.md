@@ -34,3 +34,18 @@ handler 直调 `store.Xxx()`（013-todo TodoList 形态）。
 临时关闭寄宿）。三机制：高度上报（折叠展开→content_height→滚动范围）、
 偏移同步（scroller 持偏移，draw 每帧 viewport 切片虚拟化）、光标跟随
 （出视口→scroll_to 同拍生效）。
+
+## 编辑器视图配置透传与变更通知（PLAN-036 / M6，SD-03）
+
+- **配置透传**：`code_editor` 的 `wrap`、`line_numbers`、`tab_width`、
+  `insert_spaces`、`show_whitespace` 与 `lang`、`readonly` 一样每帧传入
+  `CodeEditorConfig`。`apply_config` 只改对应状态：语言切换清高亮缓存并重绘，
+  不重建 `ViEditor`（撤销历史、选区、折叠、查找范围保持）；软换行、行号、
+  空白标记、制表宽度属于显示/缩进设置，不产生正文变化、撤销项或脏标记。
+- **变更通知区分**：原生侧在 widget 事件流之外改动文档后，widget 在下一次
+  `update` 补发通知。`mark_external_dirty`（撤销/重做/剪切/粘贴等改了正文）
+  补发 `on_change` 与 `on_cursor`；`mark_external_cursor`（仅移动光标或选区）
+  只补发 `on_cursor`。
+- **粘贴行尾**：粘贴块沿用相邻行行尾；文档被整体剪切为空后，沿用装载时或
+  最近采样到的行尾，使剪切→粘贴回到同一字节。Windows 剪贴板会把末尾单独的
+  LF 归一为 CRLF，经系统剪贴板往返的文本以平台结果为准。
