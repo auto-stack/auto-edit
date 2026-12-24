@@ -1603,7 +1603,7 @@ class M6DailyCases:
                 self.wait_pred(lambda: "[after-pref-fail]" in str(self.probe(app).get("text", "")), 25)
                 self.safe_menu(app, "文件", "保存", timeout=20)
                 ok_saved = self.wait_st(app, "path_active", lambda v: self.norm_path_eq(v, f_body), 20)[0] and self.wait_pred(lambda: f_body.read_bytes().endswith(b"[after-pref-fail]") or b"[after-pref-fail]" in f_body.read_bytes(), 40)[0]
-                self._check(res, "prefs write failure noticed and non-blocking to body save", ok_fail_notice and ok_pref_in_mem and ok_saved, {"console": [l[:80] for l in app.console().splitlines() if "prefs" in l][-4:], "notice": read_state(app, ["prefs_notice"]).get("prefs_notice"), "pref_wrap": read_state(app, ["pref_wrap"]).get("pref_wrap"), "body_saved": ok_saved, "disk_tail": f_body.read_bytes()[-30:]})
+                self._check(res, "prefs write failure noticed and non-blocking to body save", ok_fail_notice and ok_pref_in_mem and ok_saved, {"console": [l[:80] for l in app.console().splitlines() if "prefs" in l or "ZCDBG" in l][-10:], "notice": read_state(app, ["prefs_notice"]).get("prefs_notice"), "pref_wrap": read_state(app, ["pref_wrap"]).get("pref_wrap"), "body_saved": ok_saved, "disk_tail": f_body.read_bytes()[-30:]})
         except Exception:
             res.error = traceback.format_exc()
         return self._done(res, t0)
