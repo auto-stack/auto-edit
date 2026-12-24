@@ -234,6 +234,54 @@ class M6DailyCases:
         except Exception:
             return {"error": raw[:200]}
 
+    def press_until(self, app: AppWindow, label: str, pred, timeout: float = 60.0) -> bool:
+        """Press a button until `pred()` holds (a first click on a freshly
+        built popover row can be lost to the row's own layout)."""
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if not self.safe_press(app, label, timeout=8):
+                continue
+            ok, _ = self.wait_pred(pred, 8, 0.4)
+            if ok:
+                return True
+        return False
+
+    def bridge_press_until(self, app: AppWindow, message: str, pred, timeout: float = 60.0) -> bool:
+        """Activate the checked event `message` (one delivery, by action
+        identity) until `pred()` holds. An id-based press is two steps: when
+        the first step rebuilds the frame, the release step can land on the
+        button that now owns that id (a confirm dialog's primary action)."""
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            try:
+                clicked = self.bridge_click_action(app, message)
+            except Exception:
+                clicked = False
+            if clicked:
+                ok, _ = self.wait_pred(pred, 8, 0.4)
+                if ok:
+                    return True
+            else:
+                time.sleep(0.8)
+        return False
+
+    def type_probe(self, app: AppWindow, text: str, key: str | None = None, pre: str | None = None) -> bool:
+        """Type through the core probe and make the store see exactly one change.
+
+        A direct core write is republished by the editor widget only on its
+        next update; without a real event a following tab click would drop the
+        dirty mark of the document just edited. A bare Control press is that
+        event (no edit, no shortcut)."""
+        # A lazily loaded tab must finish loading first: typing into it
+        # earlier is overwritten by the load (never counted as an edit).
+        if pre is not None:
+            self.wait_pred(lambda: self.probe(app, key=key, include_text=True).get("text") == pre, 45)
+        e0 = read_state(app, ["edits"]).get("edits") or 0
+        self.probe(app, key=key, op="type_text", text=text)
+        self.key(app, "Control", [])
+        ok, _ = self.wait_pred(lambda: read_state(app, ["edits"]).get("edits") == e0 + 1, 25)
+        return ok
+
     def wait_pred(self, fn, timeout: float = 45.0, interval: float = 0.6):
         deadline = time.monotonic() + timeout
         last = None
@@ -508,32 +556,33 @@ class M6DailyCases:
                 # Dirty g0 (first non-target in queue) and g3 (last in queue); target g1 at index 1 (non-active later too).
                 self.safe_press(app, "co0.txt", timeout=15)
                 self.wait_st(app, "path_active", lambda v: self.norm_path_eq(v, files[0]), 35)
-                self.probe(app, op="type_text", text="X")
+                self.type_probe(app, "X", pre="co body 0" + chr(10))
                 self.wait_pred(lambda: str(self.probe(app).get("text", "")).startswith("X"), 25)
                 self.safe_press(app, "co3.txt", timeout=15)
                 self.wait_st(app, "path_active", lambda v: self.norm_path_eq(v, files[3]), 35)
-                self.probe(app, op="type_text", text="Y")
+                self.type_probe(app, "Y", pre="co body 3" + chr(10))
                 self.wait_pred(lambda: str(self.probe(app).get("text", "")).startswith("Y"), 25)
                 # Now active is co3; open tab context menu on co1 (index 1, non-active target).
                 ok_tc = self.tab_ctx_open(app, 1)
-                p_co = self.safe_press(app, "关闭其他标签", timeout=15)
-                ok_conf, st_conf = self.wait_pred(lambda: (lambda s: s if s.get("confirm_open") is True else None)(read_state(app, ["confirm_open", "title_active", "tab_count", "close_many_active"])), 40)
-                self._check(res, "close others on non-active target stops at first dirty co0", ok_tc and p_co and ok_conf and st_conf.get("title_active") == "co0.txt" and st_conf.get("tab_count") == 4 and st_conf.get("close_many_active") is True, st_conf)
-                pc = self.safe_press(app, "取消", timeout=15)
+                c_before = app.console()
+                p_co = self.bridge_press_until(app, "CloseOthersTabs", lambda: read_state(app, ["close_many_active", "confirm_open"]).get("close_many_active") is True or read_state(app, ["confirm_open"]).get("confirm_open") is True)
+                ok_conf, st_conf = self.wait_pred(lambda: (lambda s: s if s.get("confirm_open") is True and s.get("title_active") == "co0.txt" else None)(read_state(app, ["confirm_open", "title_active", "tab_count", "close_many_active"])), 40)
+                self._check(res, "close others on non-active target stops at first dirty co0", ok_tc and p_co and ok_conf and st_conf.get("title_active") == "co0.txt" and st_conf.get("tab_count") == 4 and st_conf.get("close_many_active") is True, {**st_conf, "console_new": [l[:100] for l in app.console().splitlines() if l not in c_before.splitlines()][-12:]})
+                pc = self.bridge_press_until(app, "ConfirmCancel", lambda: read_state(app, ["confirm_open"]).get("confirm_open") is False, timeout=20)
                 ok_ab, st_ab = self.wait_pred(lambda: (lambda s: s if s.get("confirm_open") is False and s.get("close_many_active") is False else None)(read_state(app, ["confirm_open", "close_many_active", "tab_count", "title_active"])), 35)
-                self._check(res, "cancel aborts queue and leaves unprocessed tabs open", pc and ok_ab and st_ab.get("tab_count") == 4, st_ab)
+                self._check(res, "cancel aborts queue and leaves unprocessed tabs open", pc and ok_ab and st_ab.get("tab_count") == 4, {**st_ab, "console": [l[:90] for l in app.console().splitlines() if ("clos" in l or "load" in l or "draft" in l or "recent" in l)][-14:]})
                 self.key(app, "t", ["Ctrl", "Shift"])
                 time.sleep(6)
                 self._check(res, "cancelled close produced no reopen record", read_state(app, ["tab_count"]).get("tab_count") == 4, read_state(app, ["tab_count"]))
                 # Retry on co1 (tab indices still 0..3 unchanged)
                 ok_tc2 = self.tab_ctx_open(app, 1)
-                p_co2 = self.safe_press(app, "关闭其他标签", timeout=15)
+                p_co2 = self.bridge_press_until(app, "CloseOthersTabs", lambda: read_state(app, ["confirm_open", "close_many_active", "tab_count"]).get("confirm_open") is True or read_state(app, ["tab_count"]).get("tab_count") == 1)
                 self.wait_st(app, "confirm_open", lambda v: v is True, 35)
-                p_d1 = self.safe_press(app, "直接关闭", timeout=15)
+                p_d1 = self.bridge_press_until(app, "ConfirmClose", lambda: read_state(app, ["confirm_open", "title_active"]).get("confirm_open") is False or read_state(app, ["title_active"]).get("title_active") == "co3.txt", timeout=20)
                 # After discarding co0, queue has co2 (clean, auto closed) then co3 (dirty) -> confirm_open again on co3.
                 ok_second, st_s = self.wait_pred(lambda: (lambda s: s if s.get("confirm_open") is True and s.get("title_active") == "co3.txt" else None)(read_state(app, ["confirm_open", "title_active", "tab_count"])), 45)
                 self._check(res, "discard co0 continues and stops at dirty co3", ok_tc2 and p_co2 and p_d1 and ok_second and st_s.get("title_active") == "co3.txt", st_s)
-                p_d2 = self.safe_press(app, "直接关闭", timeout=15)
+                p_d2 = self.bridge_press_until(app, "ConfirmClose", lambda: read_state(app, ["confirm_open"]).get("confirm_open") is False, timeout=20)
                 ok_fin, st_fin = self.wait_pred(lambda: (lambda s: s if s.get("tab_count") == 1 and s.get("close_many_active") is False and s.get("confirm_open") is False else None)(read_state(app, ["tab_count", "title_active", "close_many_active", "confirm_open"])), 45)
                 self._check(res, "close others completes with only target co1", p_d2 and ok_fin and st_fin.get("title_active") == "co1.txt", st_fin)
         except Exception:
@@ -574,7 +623,7 @@ class M6DailyCases:
                 self.wait_st(app, "title_active", lambda v: v == "sample.at", 35)
                 self.wait_pred(lambda: self.probe(app).get("text", "").endswith("\n"), 30)
                 # Type marker to establish undo history, then select all.
-                self.probe(app, op="type_text", text="#")
+                self.type_probe(app, "#")
                 self.wait_pred(lambda: "#" in str(self.probe(app).get("text", "")), 25)
                 # The widget republishes the direct core insert on its next update.
                 self.wait_pred(lambda: read_state(app, ["edits"]).get("edits") == 1, 30)
@@ -827,7 +876,7 @@ class M6DailyCases:
             ad4 = self.fresh_appdata("v02-typed-blank")
             with self.win(ad4, ape_probe=False, extra_env={"AUTO_APE_ROOT": ""}) as app2:
                 self.quiet(app2, 90)
-                self.probe(app2, op="type_text", text="user typed first")
+                self.type_probe(app2, "user typed first")
                 self.wait_pred(lambda: self.probe(app2).get("text") == "user typed first", 25)
                 opened2 = self.open_file_dialog(app2, f_open, timeout=60)
                 self.wait_st(app2, "tab_count", lambda v: v == 2, 35)
@@ -890,7 +939,7 @@ class M6DailyCases:
                 self.quiet(app, 90)
                 self._check(res, "40-file session restores 40 tabs", ok_40, read_state(app, ["tab_count"]))
                 # Edit file 0 via probe, then switch through 6 tabs with Ctrl+Tab (via menu/button to avoid focus ambiguity)
-                self.probe(app, op="type_text", text="[40-edit]")
+                self.type_probe(app, "[40-edit]")
                 self.wait_pred(lambda: "[40-edit]" in str(self.probe(app).get("text", "")), 30)
                 rotated = 0
                 for k in range(1, 7):
@@ -944,7 +993,7 @@ class M6DailyCases:
             with self.win(ad, ape_probe=False, extra_env={"AUTO_APE_ROOT": ""}) as app:
                 self.quiet(app, 90)
                 # Dirty A (index 0) and set selection via Ctrl+A then collapse to a known point? Keep selection full so sel_bytes > 0.
-                self.probe(app, op="type_text", text="M")
+                self.type_probe(app, "M")
                 self.wait_pred(lambda: "M" in str(self.probe(app).get("text", "")), 25)
                 self.probe(app, op="key", code="a", modifiers=["Ctrl"])
                 self.wait_pred(lambda: self.probe(app).get("sel_bytes", 0) > 5, 25)
@@ -983,7 +1032,7 @@ class M6DailyCases:
                 self._check(res, "Esc cancels drag and leaves order unchanged", obs_cancel.get("ok") and obs_cancel.get("order_unchanged") is True, obs_cancel)
                 self.quiet(app, 45)
                 # Modal guard: dirty current doc -> Ctrl+W opens confirm -> drag attempt must not reorder
-                self.probe(app, op="type_text", text="D")
+                self.type_probe(app, "D")
                 self.wait_pred(lambda: "D" in str(self.probe(app).get("text", "")), 20)
                 self.key(app, "w", ["Ctrl"])
                 ok_modal = self.wait_st(app, "confirm_open", lambda v: v is True, 35)[0]
@@ -1022,7 +1071,7 @@ class M6DailyCases:
                 self.wait_st(app, "tab_count", lambda v: v == 3, 40)
                 # Dirty untitled with real content
                 self.wait_st(app, "title_active", lambda v: v == "untitled.at", 35)
-                self.probe(app, op="type_text", text="unsaved draft text")
+                self.type_probe(app, "unsaved draft text")
                 self.wait_pred(lambda: self.probe(app).get("text") == "unsaved draft text", 30)
                 # Close others on index 1 (vc_target): queue = [vc_clean (idx0), untitled (idx2)].
                 ok_tc = self.tab_ctx_open(app, 1)
@@ -1098,7 +1147,7 @@ class M6DailyCases:
                 self._check(res, "reopen LIFO order, current disk content, no duplicate/overflow", ok_r1 and ok_r2 and ok_disk and read_state(app, ["tab_count"]).get("tab_count") == 3, {"r1": ok_r1, "r2": ok_r2, "disk": ok_disk, "tabs": read_state(app, ["tab_count"])})
 
                 # Discarded dirty file must not be reopened: dirty f3 via probe then Ctrl+W -> 直接关闭 -> reopen_stack only legitimate closes (none left except none).
-                self.probe(app, op="type_text", text="DISCARD_ME")
+                self.type_probe(app, "DISCARD_ME")
                 self.wait_pred(lambda: "DISCARD_ME" in str(self.probe(app).get("text", "")), 25)
                 self.key(app, "w", ["Ctrl"])
                 self.wait_st(app, "confirm_open", lambda v: v is True, 35)
@@ -1533,7 +1582,7 @@ class M6DailyCases:
                 ok_fail_notice = self.wait_st(app, "prefs_notice", lambda v: "偏好写入失败" in str(v or ""), 35)[0]
                 ok_pref_in_mem = self.wait_pred(lambda: read_state(app, ["pref_wrap"]).get("pref_wrap") is True, 20)[0]
                 # Body save must still work despite prefs write failure: edit text and Ctrl+S / menu 保存
-                self.probe(app, op="type_text", text="[after-pref-fail]")
+                self.type_probe(app, "[after-pref-fail]")
                 self.wait_pred(lambda: "[after-pref-fail]" in str(self.probe(app).get("text", "")), 25)
                 self.safe_menu(app, "文件", "保存", timeout=20)
                 ok_saved = self.wait_st(app, "path_active", lambda v: self.norm_path_eq(v, f_body), 20)[0] and self.wait_pred(lambda: f_body.read_bytes().endswith(b"[after-pref-fail]") or b"[after-pref-fail]" in f_body.read_bytes(), 40)[0]

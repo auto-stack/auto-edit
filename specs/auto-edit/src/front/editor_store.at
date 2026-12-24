@@ -2144,6 +2144,15 @@ store EditorStore {
                                 console_log("loaded: " + path + " " + vbytes.str() + " bytes")
                                 store.SessionSave()
                             } else {
+                                if status == "kept" {
+                                    // PLAN-036: a repeated load arrived after the user
+                                    // edited the document; the host kept the text and
+                                    // the metadata of the first load.
+                                    .tabs[still].state = "ready"
+                                    .tabs[still].loaded = true
+                                    .tabs[still].host_open = true
+                                    console_log("load kept: edited since first load — " + path)
+                                } else {
                                 if status == "missing" {
                                     .tabs[still].state = "failed"
                                     .tabs[still].loaded = false
@@ -2173,6 +2182,7 @@ store EditorStore {
                                 if .tab == still {
                                     .title_active = .tabs[still].title
                                     store.SyncByteMeta()
+                                }
                                 }
                             }
                         }
