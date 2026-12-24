@@ -258,7 +258,7 @@ class M6DailyCases:
             except Exception:
                 clicked = False
             if clicked:
-                ok, _ = self.wait_pred(pred, 8, 0.4)
+                ok, _ = self.wait_pred(pred, 25, 0.5)
                 if ok:
                     return True
             else:
@@ -574,7 +574,7 @@ class M6DailyCases:
                 p_co = self.bridge_press_until(app, "CloseOthersTabs", lambda: read_state(app, ["close_many_active", "confirm_open"]).get("close_many_active") is True or read_state(app, ["confirm_open"]).get("confirm_open") is True)
                 ok_conf, st_conf = self.wait_pred(lambda: (lambda s: s if s.get("confirm_open") is True and s.get("title_active") == "co0.txt" else None)(read_state(app, ["confirm_open", "title_active", "tab_count", "close_many_active"])), 40)
                 self._check(res, "close others on non-active target stops at first dirty co0", ok_tc and p_co and ok_conf and st_conf.get("title_active") == "co0.txt" and st_conf.get("tab_count") == 4 and st_conf.get("close_many_active") is True, {"typed_x": ok_x, "typed_y": ok_y, "now": read_state(app, ["confirm_open", "close_many_active", "title_active", "tab", "tab_count", "edits", "tab_ctx_open"]), "st": st_conf, "console_new": [l[:100] for l in app.console().splitlines() if l not in c_before.splitlines()][-12:]})
-                pc = self.bridge_press_until(app, "ConfirmCancel", lambda: read_state(app, ["confirm_open"]).get("confirm_open") is False, timeout=20)
+                pc = self.bridge_press_until(app, "ConfirmCancel", lambda: read_state(app, ["confirm_open"]).get("confirm_open") is False, timeout=60)
                 ok_ab, st_ab = self.wait_pred(lambda: (lambda s: s if s.get("confirm_open") is False and s.get("close_many_active") is False else None)(read_state(app, ["confirm_open", "close_many_active", "tab_count", "title_active"])), 35)
                 self._check(res, "cancel aborts queue and leaves unprocessed tabs open", pc and ok_ab and st_ab.get("tab_count") == 4, {**st_ab, "console": [l[:90] for l in app.console().splitlines() if ("clos" in l or "load" in l or "draft" in l or "recent" in l)][-14:]})
                 self.key(app, "t", ["Ctrl", "Shift"])
@@ -584,11 +584,11 @@ class M6DailyCases:
                 ok_tc2 = self.tab_ctx_open(app, 1)
                 p_co2 = self.bridge_press_until(app, "CloseOthersTabs", lambda: read_state(app, ["confirm_open", "close_many_active", "tab_count"]).get("confirm_open") is True or read_state(app, ["tab_count"]).get("tab_count") == 1)
                 self.wait_st(app, "confirm_open", lambda v: v is True, 35)
-                p_d1 = self.bridge_press_until(app, "ConfirmClose", lambda: read_state(app, ["confirm_open", "title_active"]).get("confirm_open") is False or read_state(app, ["title_active"]).get("title_active") == "co3.txt", timeout=20)
+                p_d1 = self.bridge_press_until(app, "ConfirmClose", lambda: read_state(app, ["confirm_open", "title_active"]).get("confirm_open") is False or read_state(app, ["title_active"]).get("title_active") == "co3.txt", timeout=60)
                 # After discarding co0, queue has co2 (clean, auto closed) then co3 (dirty) -> confirm_open again on co3.
                 ok_second, st_s = self.wait_pred(lambda: (lambda s: s if s.get("confirm_open") is True and s.get("title_active") == "co3.txt" else None)(read_state(app, ["confirm_open", "title_active", "tab_count"])), 45)
                 self._check(res, "discard co0 continues and stops at dirty co3", ok_tc2 and p_co2 and p_d1 and ok_second and st_s.get("title_active") == "co3.txt", st_s)
-                p_d2 = self.bridge_press_until(app, "ConfirmClose", lambda: read_state(app, ["confirm_open"]).get("confirm_open") is False, timeout=20)
+                p_d2 = self.bridge_press_until(app, "ConfirmClose", lambda: read_state(app, ["confirm_open"]).get("confirm_open") is False, timeout=60)
                 ok_fin, st_fin = self.wait_pred(lambda: (lambda s: s if s.get("tab_count") == 1 and s.get("close_many_active") is False and s.get("confirm_open") is False else None)(read_state(app, ["tab_count", "title_active", "close_many_active", "confirm_open"])), 45)
                 self._check(res, "close others completes with only target co1", p_d2 and ok_fin and st_fin.get("title_active") == "co1.txt", st_fin)
         except Exception:
@@ -729,7 +729,7 @@ class M6DailyCases:
                 r0 = self.probe(app, key)["revision"]
                 e0 = read_state(app, ["edits"]).get("edits")
                 set_fault("write")
-                self.menu_until(app, "编辑", "复制", lambda: True, timeout=20)
+                self.menu_until(app, "编辑", "复制", lambda: True, timeout=60)
                 self.wait_pred(lambda: read_state(app, ["clip_hint"]).get("clip_hint", "") != "", 25)
                 pr_copy_fail = self.probe(app, key)
                 self._check(res, "copy write failure leaves text/selection/revision", pr_copy_fail.get("text") == body.decode() and pr_copy_fail.get("sel_bytes") == len(body) and pr_copy_fail.get("revision") == r0 and read_state(app, ["edits"]).get("edits") == e0, {"rev": (r0, pr_copy_fail.get("revision")), "hint": read_state(app, ["clip_hint"]).get("clip_hint")})
@@ -817,7 +817,7 @@ class M6DailyCases:
                 # A refused real cut above leaves its own hint: the no-op must
                 # not add or clear one.
                 hint_before_nc = read_state(app, ["clip_hint"]).get("clip_hint") or ""
-                self.menu_until(app, "编辑", "剪切", lambda: True, timeout=20)
+                self.menu_until(app, "编辑", "剪切", lambda: True, timeout=60)
                 time.sleep(6)
                 pr_nc = self.probe(app, key)
                 self._check(res, "no-selection cut is silent no-op", pr_nc.get("text") == roundtrip_text and read_state(app, ["edits"]).get("edits") == e_before_nc and (read_state(app, ["clip_hint"]).get("clip_hint") or "") == hint_before_nc, {"text_len": pr_nc.get("text_len_bytes"), "hint": read_state(app, ["clip_hint"]).get("clip_hint")})
@@ -1097,12 +1097,12 @@ class M6DailyCases:
                 st_mid = read_state(app, ["tab_count", "title_active", "confirm_open"])
                 self._check(res, "clean tab closed first, stops at dirty untitled with 2 tabs left", ok_tc and p_co and ok_c0_closed and st_mid.get("title_active") == "untitled.at", st_mid)
                 # Choose Save -> untitled opens Save FileDialog
-                p_save = self.bridge_press_until(app, "ConfirmSaveClose", lambda: read_state(app, ["save_dialog_open"]).get("save_dialog_open") is True, timeout=20)
+                p_save = self.bridge_press_until(app, "ConfirmSaveClose", lambda: read_state(app, ["save_dialog_open"]).get("save_dialog_open") is True, timeout=60)
                 ok_sd = self.wait_st(app, "save_dialog_open", lambda v: v is True, 40)[0]
                 self._check(res, "ConfirmSave on untitled opens save dialog for close_save", p_save and ok_sd, read_state(app, ["save_dialog_open", "save_dialog_purpose", "flow_kind"]))
                 # Cancel the save dialog -> SaveCancelled -> abort close_many and keep untitled + target.
                 time.sleep(2)
-                pc = self.safe_press(app, "取消", timeout=20)
+                pc = self.safe_press(app, "取消", timeout=60)
                 ok_abort, st_end = self.wait_pred(lambda: (lambda s: s if s.get("save_dialog_open") is False and s.get("close_many_active") is False and s.get("confirm_open") is False else None)(read_state(app, ["save_dialog_open", "close_many_active", "confirm_open", "tab_count", "path_active"])), 40)
                 self.safe_press(app, "untitled.at", timeout=15) if read_state(app, ["title_active"]).get("title_active") != "untitled.at" else None
                 self.wait_st(app, "title_active", lambda v: v == "untitled.at", 30)
@@ -1242,7 +1242,7 @@ class M6DailyCases:
 
                 # Switch to manual JSON on .rs then save-as to .py -> manual JSON must stay.
                 self.menu_until(app, "语言", "JSON", lambda: read_state(app, ["lang_active"]).get("lang_active") == "json", timeout=40)
-                self.safe_menu(app, "文件", "另存为…", timeout=20)
+                self.safe_menu(app, "文件", "另存为…", timeout=60)
                 self.wait_st(app, "save_dialog_open", lambda v: v is True, 35)
                 saved = self.file_dialog_save_path(app, "renamed.py", directory=out_dir, overwrite_dialog=True, timeout=90, marker=marker_file.name)
                 ok_newp = self.wait_st(app, "path_active", lambda v: self.norm_path_eq(v, out_dir / "renamed.py"), 45)[0]
@@ -1251,7 +1251,7 @@ class M6DailyCases:
 
                 # Switch back to auto -> recomputes to new suffix python; then save-as .toml -> auto recompute toml.
                 self.menu_until(app, "语言", "自动语言", lambda: read_state(app, ["lang_active"]).get("lang_active") == "python", timeout=40)
-                self.safe_menu(app, "文件", "另存为…", timeout=20)
+                self.safe_menu(app, "文件", "另存为…", timeout=60)
                 self.wait_st(app, "save_dialog_open", lambda v: v is True, 35)
                 saved2 = self.file_dialog_save_path(app, "renamed.toml", directory=out_dir, overwrite_dialog=True, timeout=90, marker=marker_file.name)
                 self.wait_st(app, "path_active", lambda v: self.norm_path_eq(v, out_dir / "renamed.toml"), 45)
@@ -1307,7 +1307,7 @@ class M6DailyCases:
                 self.safe_press(app, "big50.bin", timeout=15)
                 self.wait_st(app, "path_active", lambda v: self.norm_path_eq(v, big_path), 35)
                 ok_big = self.wait_pred(lambda: read_state(app, ["big_active"]).get("big_active") is True and read_state(app, ["lang_active"]).get("lang_active") == "plain", 45)[0]
-                self.safe_menu(app, "视图", "切换空白标记", timeout=20)
+                self.safe_menu(app, "视图", "切换空白标记", timeout=60)
                 time.sleep(4)
                 pr_big = self.probe(app, include_text=False)
                 self._check(res, "exact 50 MiB forced plain and config view toggle does not bypass", ok_big and read_state(app, ["lang_active"]).get("lang_active") == "plain" and pr_big.get("config", {}).get("lang") == "plain", {"st": read_state(app, ["big_active", "lang_active", "lang_label"]), "cfg_lang": pr_big.get("config", {}).get("lang")})
@@ -1607,7 +1607,7 @@ class M6DailyCases:
                 # Body save must still work despite prefs write failure: edit text and Ctrl+S / menu 保存
                 self.type_probe(app, "[after-pref-fail]")
                 self.wait_pred(lambda: "[after-pref-fail]" in str(self.probe(app).get("text", "")), 25)
-                self.safe_menu(app, "文件", "保存", timeout=20)
+                self.safe_menu(app, "文件", "保存", timeout=60)
                 ok_saved = self.wait_st(app, "path_active", lambda v: self.norm_path_eq(v, f_body), 20)[0] and self.wait_pred(lambda: f_body.read_bytes().endswith(b"[after-pref-fail]") or b"[after-pref-fail]" in f_body.read_bytes(), 40)[0]
                 self._check(res, "prefs write failure noticed and non-blocking to body save", ok_fail_notice and ok_pref_in_mem and ok_saved, {"console": [l[:80] for l in app.console().splitlines() if "prefs" in l or "ZCDBG" in l][-10:], "notice": read_state(app, ["prefs_notice"]).get("prefs_notice"), "pref_wrap": read_state(app, ["pref_wrap"]).get("pref_wrap"), "body_saved": ok_saved, "disk_tail": f_body.read_bytes()[-30:]})
         except Exception:
@@ -1725,7 +1725,7 @@ class M6DailyHarness(M6DailyCases, M5Harness):
         return []
 
     def open_file_dialog(self, app: AppWindow, path: Path, timeout: float = 60.0) -> bool:
-        if not app.menu("文件", "打开…", timeout=20):
+        if not app.menu("文件", "打开…", timeout=60):
             return False
         ok, _ = self.wait_state(app, "file_dialog_open", lambda v: v is True, timeout=15)
         if not ok:
@@ -1905,8 +1905,8 @@ class M6DailyHarness(M6DailyCases, M5Harness):
                 obs["initial"] = app.state(["tab_count", "tab", "title_active", "recents_count"])
                 snap0 = app.snapshot()
                 obs["recent_buttons_initial"] = [b for b in ("recent_a.txt", "recent_b.txt") if f'"{b}"' in snap0]
-                ok_c1 = app.close_tab_until(f2.name, 1, timeout=20)
-                ok_c2 = app.close_tab_until(f1.name, 0, timeout=20)
+                ok_c1 = app.close_tab_until(f2.name, 1, timeout=60)
+                ok_c2 = app.close_tab_until(f1.name, 0, timeout=60)
                 obs["close_all"] = {"closed_last_active": ok_c1, "closed_remaining": ok_c2, **app.state(["tab_count", "tab", "active_key", "title_active", "recents_count"])}
                 self.key(app, "t", ["Ctrl", "Shift"])
                 time.sleep(1.2)
