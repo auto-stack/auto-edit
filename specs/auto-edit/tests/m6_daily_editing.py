@@ -1326,6 +1326,12 @@ class M6DailyCases:
                 self.probe(app, op="type_text", text="🌲")
                 self.wait_pred(lambda: str(self.probe(app).get("text", "")).startswith("🌲"), 25)
                 self.wait_pred(lambda: self.probe(app).get("col") == 2, 25)
+                # The store column follows the caret on the editor widget's next update.
+                for _ in range(6):
+                    if read_state(app, ["col"]).get("col") == 2:
+                        break
+                    self.key(app, "Control", [])
+                    time.sleep(3)
                 st_cur = read_state(app, ["line", "col"])
                 pr_cur = self.probe(app)
                 self._check(res, "line/column use 1-based Unicode scalar coordinates", st_cur.get("line") == 1 and st_cur.get("col") == 2 and pr_cur.get("col") == 2, {"store": st_cur, "probe": (pr_cur.get("line"), pr_cur.get("col"))})
