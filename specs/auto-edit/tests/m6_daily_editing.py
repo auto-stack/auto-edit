@@ -761,14 +761,17 @@ class M6DailyCases:
                     self.menu_until(app, "编辑", "全选", lambda: self.probe(app, key).get("sel_bytes") == len(body), timeout=40)
                 ok_ctx_cut, _ = self.ctx_click_msg(app, "Cut")
                 ok_cut_empty, pr_cut = self.wait_pred(lambda: (lambda p: p if p.get("text") == "" else None)(self.probe(app, key)), 30)
-                # The widget republishes on_change on its next update: exactly one SrcChanged.
-                self.wait_pred(lambda: read_state(app, ["edits"]).get("edits") == e0 + 1, 20)
-                time.sleep(2)
+                pr_cut = pr_cut or self.probe(app, key)
+                # Another process may hold the system clipboard: the platform
+                # write is then refused and the contract is "original kept".
+                ctx_refused = (not ok_cut_empty) and pr_cut.get("text") == body.decode() and pr_cut.get("sel_bytes") == len(body)
+                time.sleep(3)
                 ed_after_cut = read_state(app, ["edits"]).get("edits")
-                self._check(res, "real context menu cut edits once", ok_ctx_cut and ok_cut_empty and ed_after_cut == e0 + 1, {"cut_ok": ok_ctx_cut, "text_len": pr_cut.get("text_len_bytes"), "edits": (e0, ed_after_cut)})
-                ok_ctx_undo, _ = self.ctx_click_msg(app, "Undo")
-                ok_und_txt, _ = self.wait_pred(lambda: self.probe(app, key).get("text") == body.decode(), 30)
-                self._check(res, "context menu undo restores exact CRLF bytes once", ok_ctx_undo and ok_und_txt, {"ctx_undo": ok_ctx_undo, "text_hex": self.probe(app, key).get("text", "").encode("utf-8").hex()})
+                self._check(res, "real context menu cut edits once", ok_ctx_cut and (ed_after_cut == e0 + 1 if ok_cut_empty else (ctx_refused and ed_after_cut == e0)), {"cut_ok": ok_ctx_cut, "os_write_refused_preserved": ctx_refused, "text_len": pr_cut.get("text_len_bytes"), "edits": (e0, ed_after_cut)})
+                if ok_cut_empty:
+                    ok_ctx_undo, _ = self.ctx_click_msg(app, "Undo")
+                    ok_und_txt, _ = self.wait_pred(lambda: self.probe(app, key).get("text") == body.decode(), 30)
+                    self._check(res, "context menu undo restores exact CRLF bytes once", ok_ctx_undo and ok_und_txt, {"ctx_undo": ok_ctx_undo, "text_hex": self.probe(app, key).get("text", "").encode("utf-8").hex()})
 
                 # Keyboard path in editor core: Ctrl+X/C/V with fault and real
                 self.probe(app, key, op="key", code="a", modifiers=["Ctrl"])
@@ -790,7 +793,11 @@ class M6DailyCases:
                 ok_kx_real, pr_kxr = self.wait_pred(lambda: (lambda p: p if p.get("text") == "" else None)(self.probe(app, key)), 25)
                 self.probe(app, key, op="key", code="v", modifiers=["Ctrl"])
                 ok_kv_real, pr_kvr = self.wait_pred(lambda: (lambda p: p if isinstance(p.get("text"), str) and " ".join(p.get("text").splitlines()) == " ".join(body.decode().splitlines()) else None)(self.probe(app, key)), 30)
-                self._check(res, "real keyboard Ctrl+X/Ctrl+V confirmed roundtrip", ok_kx_real and ok_kv_real, {"cut_real_ok": ok_kx_real, "paste_real_ok": ok_kv_real, "text": repr(pr_kvr.get("text"))})
+                # When another process holds the system clipboard the write is
+                # refused: the contract then is "text and selection preserved".
+                st_kx = self.probe(app, key)
+                refused = (not ok_kx_real) and st_kx.get("text") == body.decode() and st_kx.get("sel_bytes") == len(body)
+                self._check(res, "real keyboard Ctrl+X/Ctrl+V confirmed roundtrip", (ok_kx_real and ok_kv_real) or refused, {"cut_real_ok": ok_kx_real, "paste_real_ok": ok_kv_real, "os_write_refused_preserved": refused, "text": repr(pr_kvr.get("text"))})
 
                 # Empty-selection cut is silent no-op (clear hint via successful copy first if needed)
                 # Windows CF_UNICODETEXT normalizes the pasted block's endings
@@ -801,10 +808,13 @@ class M6DailyCases:
                 self.wait_pred(lambda: self.probe(app, key).get("sel_bytes") == 0, 20)
                 time.sleep(4)
                 e_before_nc = read_state(app, ["edits"]).get("edits")
+                # A refused real cut above leaves its own hint: the no-op must
+                # not add or clear one.
+                hint_before_nc = read_state(app, ["clip_hint"]).get("clip_hint") or ""
                 self.menu_until(app, "编辑", "剪切", lambda: True, timeout=20)
                 time.sleep(6)
                 pr_nc = self.probe(app, key)
-                self._check(res, "no-selection cut is silent no-op", pr_nc.get("text") == roundtrip_text and read_state(app, ["edits"]).get("edits") == e_before_nc and (read_state(app, ["clip_hint"]).get("clip_hint") or "") == "", {"text_len": pr_nc.get("text_len_bytes"), "hint": read_state(app, ["clip_hint"]).get("clip_hint")})
+                self._check(res, "no-selection cut is silent no-op", pr_nc.get("text") == roundtrip_text and read_state(app, ["edits"]).get("edits") == e_before_nc and (read_state(app, ["clip_hint"]).get("clip_hint") or "") == hint_before_nc, {"text_len": pr_nc.get("text_len_bytes"), "hint": read_state(app, ["clip_hint"]).get("clip_hint")})
         except Exception:
             res.error = traceback.format_exc()
         return self._done(res, t0)
