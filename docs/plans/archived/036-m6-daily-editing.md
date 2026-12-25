@@ -248,6 +248,7 @@ auto-lang 先用 `cargo t --list` 和[固定组表](../../../../auto-lang/script
 | 2026-12-25 | work | PLAN-036 r1 (T-09 收口) | execution_done | T-10 独立复审 | 完成 §6.2 全部自动化矩阵、Rust nextest 过滤组与影响包、以及 `V-06`/`F-05`/`V-07`/`V-02a`/`V-02c` 复跑。三仓工作树均干净，无未解本期回归；保留边界见下方收口表。 |
 | 2026-12-25 | review | PLAN-036 r1 | pass (final) | T-11 合入交付 | 独立复审通过（AC-01～AC-09、SD-01～SD-05、零临时绕过/残留打印、新增用例均 `<= 1.434s`），详见 [036 复审报告](../../reviews/036-m6-daily-editing-review.md) |
 | 2026-12-25 | merge | PLAN-036 r1 | archived | 037 T-03 交接与五日试用 | `prepared`/`landed`/`canonical_verified`/`archived` 完成：`auto-lang` `master` `c468df5149`（`308b98ebfa` 等价变基，a2x 212/212 + core 186/186）、`auto-ui` `master` `a9fd21a31`（合并 `recent_package_frames`/`allows_revision_revalidation`，nextest 125/125 + `m5_v06_large_file_threshold_matrix` PASS 44.75s + dev 构建通过）、`auto-edit` `main` `fca04c8`（含 SD-01～SD-05）。已发布[交付报告](../../reports/036-m6-daily-editing-report.md)，更新路线图（归档计数 36）与 037 交接引用。工作树/暂存清理见下条回执。 |
+| 2026-12-25 | merge | PLAN-036 r1 | cleaned | 037 T-03 与 M6 五日试用 | 全部 6 个工作树经 `wt-guard.ps1` 检查为 `clean` 后由 `git worktree remove` 移除；已合入分支 `codex/plan-036`、`codex/edit-036-auto-ui`、`codex/edit-036-auto-lang` 均经 `merge-base --is-ancestor` 后以 `branch -d` 删除；空目录 `D:/autostack/.wt/edit-036` 与经 `wt-guard.ps1` 检查的暂存目录 `D:/autostack/plan-artifacts/plan-036` 均已清除；83/83 相对链接校验 0 断链。 |
 
 ### 2026-12-25 T-09 冻结收口结果（`execution_done`）
 
