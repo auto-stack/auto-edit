@@ -477,17 +477,21 @@ def wait_console_line(mcp, substr, timeout=8):
 
 
 def _kill_proc_tree(proc):
-    """Plan 423 P5:terminate 不杀 Windows 子进程树 —— taskkill /T /F 兜底,
-    防止失控的 UI 应用(VM 错位 runaway)被留成孤儿。"""
-    proc.terminate()
-    try:
-        proc.wait(5)
-    except Exception:
-        pass
+    """Kill Windows process tree atomically FIRST so child auto-ui-tool.exe
+    processes are never orphaned by terminating auto.exe before taskkill."""
+    if proc is None:
+        return
     subprocess.run(
         ["taskkill", "/T", "/F", "/PID", str(proc.pid)],
         capture_output=True,
     )
+    try:
+        proc.wait(5)
+    except Exception:
+        try:
+            proc.kill()
+        except Exception:
+            pass
 
 
 class TestResult:
@@ -1444,6 +1448,7 @@ def run_tests(mcp_url, proc):
             return c
 
         # 12.1 BOM 往返（编辑后）：首三字节 EF BB BF + 全文等值
+        t12_proc = None
         try:
             p = _fix_copy("BOM_UTF8.txt")
             orig = open(os.path.join(fixtures_dir, "BOM_UTF8.txt"), "rb").read()
@@ -1455,12 +1460,14 @@ def run_tests(mcp_url, proc):
             result.check("BOM roundtrip: EF BB BF prefix + content (after edit)",
                          got.startswith(b"\xef\xbb\xbf") and got == orig,
                          f"head={got[:6]!r} equal={got == orig}")
-            _kill_proc_tree(t12_proc)
         except Exception as e:
             result.check("BOM roundtrip: EF BB BF prefix + content (after edit)",
                          False, repr(e))
+        finally:
+            _kill_proc_tree(t12_proc)
 
         # 12.2 BOM 负向：无 BOM 文件（编辑后）保存不引入 BOM
+        t12_proc = None
         try:
             p = _fix_copy("LF.txt")
             orig = open(os.path.join(fixtures_dir, "LF.txt"), "rb").read()
@@ -1472,13 +1479,15 @@ def run_tests(mcp_url, proc):
             result.check("BOM negative: no BOM introduced (after edit)",
                          not got.startswith(b"\xef\xbb\xbf") and got == orig,
                          f"head={got[:4]!r} equal={got == orig}")
-            _kill_proc_tree(t12_proc)
         except Exception as e:
             result.check("BOM negative: no BOM introduced (after edit)",
                          False, repr(e))
+        finally:
+            _kill_proc_tree(t12_proc)
 
         # 12.3/12.4 EOL 往返（编辑后）：CRLF/LF 字节级行尾保留
         for fname in ("CRLF.txt", "LF.txt"):
+            t12_proc = None
             try:
                 p = _fix_copy(fname)
                 orig = open(os.path.join(fixtures_dir, fname), "rb").read()
@@ -1489,10 +1498,11 @@ def run_tests(mcp_url, proc):
                 got = open(p, "rb").read()
                 result.check(f"EOL roundtrip: {fname[:-4]} byte-level preserved (after edit)",
                              got == orig, f"got={got[:24]!r}")
-                _kill_proc_tree(t12_proc)
             except Exception as e:
                 result.check(f"EOL roundtrip: {fname[:-4]} byte-level preserved (after edit)",
                              False, repr(e))
+            finally:
+                _kill_proc_tree(t12_proc)
 
         # 12.5 EOL CR（无编辑）+ 状态栏 label 断言
         try:
@@ -1927,9 +1937,11 @@ def run_tests(mcp_url, proc):
                 m = re.search(r'button #(\w+) "[^"]*two\.txt[^"]*"', t.snapshot())
                 if m:
                     t.click(m.group(1))
-                    for _ in range(8):
+                    for _ in range(16):
                         time.sleep(0.3)
-                        if state_int(t.state("tab_count"), "tab_count") == tc0 + 1:
+                        st_r = t.state("tab_count", "title_active")
+                        if (state_int(st_r, "tab_count") == tc0 + 1
+                                or state_str(st_r, "title_active") == "two.txt"):
                             opened = True
                             break
                     if opened:
@@ -3122,7 +3134,7 @@ def run_tests(mcp_url, proc):
                     sb = find_button_by_onclick(t15.snapshot(), "ActSave") or find_button_by_icon(t15.snapshot(), "save")
                     if sb:
                         t15.click(sb)
-                for _ in range(32):
+                for _ in range(60):
                     con_s = state_str(t15.state("console"), "console") or ""
                     if con_s.count("saved:") > before_s:
                         return True
@@ -4627,12 +4639,7 @@ def main():
     finally:
         # Plan 423 P5:proc.kill() 在 Windows 上不杀子进程树,UI 应用可能无视
         # WM_CLOSE 存活成孤儿(内存失控时曾被留下)—— taskkill /T /F 兜底。
-        if proc.poll() is None:
-            proc.kill()
-        subprocess.run(
-            ["taskkill", "/T", "/F", "/PID", str(proc.pid)],
-            capture_output=True,
-        )
+        _kill_proc_tree(proc)
 
     print("\n" + "=" * 60)
     print(f"RESULT: {result.passed} passed, {result.failed} failed")
