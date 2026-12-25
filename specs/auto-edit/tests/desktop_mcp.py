@@ -1992,13 +1992,14 @@ def run_tests(mcp_url, proc):
         # 13.7 上限截断（600 命中临时件 → count==500 + truncated；finally 删除）
         big = os.path.join(find_fix, "_t13_big_tmp.txt")
         try:
+            needle7 = "hitline" + "009"
             with open(big, "w", encoding="utf-8", newline="") as f:
                 for _ in range(600):
-                    f.write("hitline009 unique\n")
+                    f.write(needle7 + " unique\n")
             p13, t = _t13_app()
             _t13_open_fif(t)
             _t13_open_find(t)
-            _t13_type_query(t, "hitline009")
+            _t13_type_query(t, needle7)
             _t13_fif_search(t)
             fc = -1
             trunc = None
