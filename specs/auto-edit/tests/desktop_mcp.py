@@ -192,18 +192,41 @@ def find_button_by_icon(snapshot_text, icon):
     return None
 
 
-def wait_app_ready(t, timeout=25):
-    """Wait until ACE/AV (or legacy VM) snapshot finishes its first render."""
+def wait_app_ready(t, timeout=35):
+    """Wait until ACE/AV (or legacy VM) snapshot renders AND Iced's first
+    Tick/load pump is live (~11s after MCP_UP on Windows dev builds)."""
     deadline = time.time() + timeout
+    snap = ""
     while time.time() < deadline:
         try:
             s = t.snapshot()
             if "(rendered)" in s and ("textarea" in s or '"新建"' in s or '"文件"' in s):
-                return s
+                snap = s
+                break
         except Exception:
             pass
         time.sleep(0.5)
-    return ""
+    if not snap:
+        return ""
+    # Wait for initial pending file load (if startup queued one via load_key)
+    while time.time() < deadline:
+        try:
+            st = t.state("load_key", "loaded_bytes", "ws_dir", "console")
+            lk = state_str(st, "load_key") or ""
+            lb = state_int(st, "loaded_bytes") or 0
+            ws = state_str(st, "ws_dir") or ""
+            con = state_str(st, "console") or ""
+            if lk != "":
+                if lb > 0 or "load error" in con:
+                    return snap
+                time.sleep(0.5)
+                continue
+            if ws != "":
+                return snap
+        except Exception:
+            pass
+        time.sleep(0.5)
+    return snap
 
 
 def find_find_close_button(snapshot_text):
@@ -617,7 +640,8 @@ def run_tests(mcp_url, proc):
                 break
             time.sleep(1)
             snap_cache[0] = mcp.snapshot()
-        snap = snap_cache[0]
+        snap = wait_app_ready(mcp, 35) or snap_cache[0]
+        snap_cache[0] = snap
         result.check("App widget present", 'widget: "App"' in snap, snap[:200])
         for icon in ("file-plus", "undo-2", "copy"):
             result.check(f"toolbar icon {icon} present", find_button_by_icon(snap, icon) is not None,
@@ -1152,9 +1176,10 @@ def run_tests(mcp_url, proc):
                 force = find_button_by_text(snap_cache[0], "\u76f4\u63a5\u5173\u95ed")
                 result.check("confirm force-close item found", force is not None, "not in snapshot")
                 if force:
-                    mcp.click(force)
+                    if not bridge_act(mcp, "ConfirmClose"):
+                        mcp.click(force)
                     tc_after = 1
-                    for _ in range(24):
+                    for _ in range(40):
                         tc_after = state_int(mcp.state("tab_count"), "tab_count")
                         if tc_after == 0:
                             break
@@ -1405,12 +1430,18 @@ def run_tests(mcp_url, proc):
             return t12_proc, t12
 
         def _t12_open(t12, path):
-            if not bridge_act(t12, "ActOpen", ordinal=-1):
-                plus = find_plus_button(t12.snapshot())
-                if plus:
-                    t12.click(plus)
             base = os.path.basename(path)
-            for _ in range(60):
+            st0 = t12.state("console", "load_key", "title_active")
+            c0 = state_str(st0, "console") or ""
+            if not (("loaded: " in c0 or "load error" in c0) and base in c0):
+                lk0 = state_str(st0, "load_key") or ""
+                ta0 = state_str(st0, "title_active") or ""
+                if lk0 == "" and ta0 != base:
+                    if not bridge_act(t12, "ActOpen", ordinal=-1):
+                        plus = find_plus_button(t12.snapshot())
+                        if plus:
+                            t12.click(plus)
+            for _ in range(140):
                 c = state_str(t12.state("console"), "console") or ""
                 if ("loaded: " in c or "load error" in c) and base in c:
                     return
@@ -1615,18 +1646,21 @@ def run_tests(mcp_url, proc):
             url = f"http://127.0.0.1:{port}/mcp"
             assert wait_for_server(url, 120), "T13 server never up"
             t = McpClient(url)
-            wait_app_ready(t, 25)
+            wait_app_ready(t, 35)
             time.sleep(0.5)  # 首拍派发竞态窗口定驻（T-00④ 卫生）
             if path:
-                # 打开 = 点 + 按钮（ActOpen 读 AUTO_OPEN_PATH 旁路——T9/T12
-                # 同款；ConsumeOpen 的 env 种子仅 AUTO_BENCH=1 下生效，被动
-                # 等待永不发生——T13 首两跑 loaded=0 根因），再等 loaded 行。
-                if not bridge_act(t, "ActOpen", ordinal=-1):
-                    plus = find_plus_button(t.snapshot())
-                    if plus:
-                        t.click(plus)
                 base = os.path.basename(path)
-                for _ in range(60):
+                st0 = t.state("console", "load_key", "title_active")
+                c0 = state_str(st0, "console") or ""
+                if not (("loaded: " in c0 or "load error" in c0) and base in c0):
+                    lk0 = state_str(st0, "load_key") or ""
+                    ta0 = state_str(st0, "title_active") or ""
+                    if lk0 == "" and ta0 != base:
+                        if not bridge_act(t, "ActOpen", ordinal=-1):
+                            plus = find_plus_button(t.snapshot())
+                            if plus:
+                                t.click(plus)
+                for _ in range(140):
                     c = state_str(t.state("console"), "console") or ""
                     if ("loaded: " in c or "load error" in c) and base in c:
                         break
@@ -1699,10 +1733,10 @@ def run_tests(mcp_url, proc):
             return eff
 
         def _t13_open_fif(t):
-            """开 find-in-files 面板（Ctrl+Shift+F；兜底先开编辑菜单再走 bridge_act FifOpen）。"""
-            for _ in range(2):
+            """开 find-in-files 面板（Ctrl+Shift+F；宽重试窗跨过 Iced ~11s 冷启）。"""
+            for _ in range(10):
                 t.call("autoui_keyboard", key="f", modifiers=["ctrl", "shift"])
-                for _ in range(12):
+                for _ in range(10):
                     if state_bool(t.state("fif_open"), "fif_open") is True:
                         return True
                     time.sleep(0.25)
@@ -1724,9 +1758,9 @@ def run_tests(mcp_url, proc):
         try:
             p13, t = _t13_app()
             ok_open = False
-            for _ in range(3):
+            for _ in range(10):
                 _t13_open_find(t)
-                for _ in range(12):
+                for _ in range(10):
                     if state_bool(t.state("find_open"), "find_open") is True:
                         ok_open = True
                         break
@@ -1880,9 +1914,9 @@ def run_tests(mcp_url, proc):
         # 13.5 空 query 零动作（Ctrl+H 直接全部替换）
         try:
             p13, t = _t13_app()
-            for _ in range(3):
+            for _ in range(10):
                 t.call("autoui_keyboard", key="h", modifiers=["ctrl"])
-                for _ in range(12):
+                for _ in range(10):
                     if state_bool(t.state("find_replace_mode"), "find_replace_mode") is True:
                         break
                     time.sleep(0.25)
