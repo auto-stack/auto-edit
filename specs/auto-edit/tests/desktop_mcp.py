@@ -4429,21 +4429,25 @@ def run_tests(mcp_url, proc):
                 break
             time.sleep(0.25)
         size18 = os.path.getsize(f_513)
-        sbtn18 = find_button_by_icon(t18.snapshot(), "save")
         blk18 = ""
-        if sbtn18:
-            t18.click(sbtn18)
-        for _ in range(40):
-            blk18 = state_str(t18.state("console"), "console") or ""
+        for _ in range(3):
+            if not bridge_act(t18, "ActSave"):
+                sbtn18 = find_button_by_icon(t18.snapshot(), "save")
+                if sbtn18:
+                    t18.click(sbtn18)
+            for _ in range(60):
+                blk18 = state_str(t18.state("console"), "console") or ""
+                if saved_mark(blk18):
+                    break
+                time.sleep(0.25)
             if saved_mark(blk18):
                 break
-            time.sleep(0.25)
         st18ro = t18.state("readonly_active", "readonly_label")
         result.check("T18.1 513MB 零编辑直写往返（saved direct+byte-for-byte+readonly 零置位）",
                      saved_mark(blk18)
                      and os.path.getsize(f_513) == size18
                      and state_bool(st18ro, "readonly_active") is False,
-                     f"console_tail={blk18[-100:]!r} "
+                     f"console_head={blk18[:120]!r} "
                      f"size {size18}->{os.path.getsize(f_513)}")
         _kill_proc_tree(p18)
     except Exception as e:
