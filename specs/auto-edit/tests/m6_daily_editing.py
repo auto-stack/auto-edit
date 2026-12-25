@@ -272,10 +272,20 @@ class M6DailyCases:
         next update; without a real event a following tab click would drop the
         dirty mark of the document just edited. A bare Control press is that
         event (no edit, no shortcut)."""
-        # A lazily loaded tab must finish loading first: typing into it
-        # earlier is overwritten by the load (never counted as an edit).
-        if pre is not None:
-            self.wait_pred(lambda: self.probe(app, key=key, include_text=True).get("text") == pre, 45)
+        # A lazily loaded tab must finish loading AND clear config.readonly
+        # before typing: earlier typing is either overwritten by the load or
+        # silently ignored while the editor core is still locked readonly.
+        def _ready_to_type():
+            if read_state(app, ["editor_locked"]).get("editor_locked") is not False:
+                return False
+            p = self.probe(app, key=key, include_text=(pre is not None))
+            cfg = p.get("config")
+            if isinstance(cfg, dict) and cfg.get("readonly") is True:
+                return False
+            if pre is not None and p.get("text") != pre:
+                return False
+            return True
+        self.wait_pred(_ready_to_type, 60, 0.4)
         e0 = read_state(app, ["edits"]).get("edits") or 0
         self.probe(app, key=key, op="type_text", text=text)
         ok = False
@@ -771,7 +781,9 @@ class M6DailyCases:
                 # Another process may hold the system clipboard: the platform
                 # write is then refused and the contract is "original kept".
                 ctx_refused = (not ok_cut_empty) and pr_cut.get("text") == body.decode() and pr_cut.get("sel_bytes") == len(body)
-                time.sleep(3)
+                # Wait for the store to republish the edit count instead of a fixed sleep.
+                expected_edits = e0 + 1 if ok_cut_empty else e0
+                self.wait_pred(lambda: read_state(app, ["edits"]).get("edits") == expected_edits, 25)
                 ed_after_cut = read_state(app, ["edits"]).get("edits")
                 self._check(res, "real context menu cut edits once", ok_ctx_cut and (ed_after_cut == e0 + 1 if ok_cut_empty else (ctx_refused and ed_after_cut == e0)), {"cut_ok": ok_ctx_cut, "os_write_refused_preserved": ctx_refused, "text_len": pr_cut.get("text_len_bytes"), "edits": (e0, ed_after_cut)})
                 if ok_cut_empty:

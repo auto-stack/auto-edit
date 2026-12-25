@@ -14,7 +14,7 @@
 //   OpenPath   —— 打开文件 tab 公共核（PLAN-007：零全文 tab + 装载递延）
 //   RunPendingLoad —— 分块装载消费（PLAN-007：Tick 侧，协议见 handler 注）
 use bps.navigation.filetree.tree_util: toggle_id
-use back.api: ws_root, tree, write_text, exists, env_str, read_text_range, regex_replace, search_files, read_text, diff_files, diff_dirs, sync_copy, sync_delete, file_size, diff_buffers
+use back.api: ws_root, tree, write_text, exists, env_str, read_text_range, regex_replace, search_files, read_text, diff_files, diff_files_window, diff_dirs, sync_copy, sync_delete, file_size, diff_buffers
 
 // PLAN-009 T-01: effective pattern 字面转义例程——14 元字符 Str.replace
 // 链（双轨映射面内，PLAN-008 EOL 计数同款选型）；反斜杠最先替换（不二
@@ -3118,7 +3118,7 @@ store EditorStore {
                         raw_env = code_editor_ape_diff(.diff_a, .diff_b, ctxv, .diff_provider_id, .diff_filter_id, .diff_hide_unimportant)
                     } else {
                         .diff_ape_enabled = false
-                        raw_env = diff_files(.diff_a, .diff_b, ctxv).wait
+                        raw_env = diff_files_window(.diff_a, .diff_b, ctxv, 0, 600).wait
                     }
                     let v = json.to_value(raw_env)
                     .diff_err = v.err ?? ""
@@ -3324,7 +3324,7 @@ store EditorStore {
                         .diff_dbg_del = dbg_del
                         .diff_dbg_add = dbg_add
                         .diff_dbg_ctx = dbg_ctx
-                        .diff_rows_truncated = n > nc
+                        .diff_rows_truncated = (n > nc) || (v.truncated ?? false)
                         .diff_hunks = v.hunks ?? []
                         var nh int = 0
                         var first_imp int = -1

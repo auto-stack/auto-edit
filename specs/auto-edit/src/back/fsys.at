@@ -207,21 +207,27 @@ pub fn search_files_json(path str, pattern str, limit int) str {
         // 整体搜索（兜底语义对齐 load_file 错误路径）。
         try {
             let content str = File.read_text(fpath)
-            let lines = content.split("\n")
-            var lineno int = 0
-            for ln in lines {
-                lineno = lineno + 1
-                if n >= maxn {
-                    truncated = true
-                    break
-                }
-                if Regex.test(ln, re_case) {
-                    var preview str = ln
-                    if preview.len() > 200 {
-                        preview = preview.substr(0, 200)
+            var may_hit bool = true
+            if !re_case.contains("^") && !re_case.contains("$") {
+                may_hit = Regex.test(content, re_case)
+            }
+            if may_hit {
+                let lines = content.split("\n")
+                var lineno int = 0
+                for ln in lines {
+                    lineno = lineno + 1
+                    if n >= maxn {
+                        truncated = true
+                        break
                     }
-                    items.push({file: fpath, line: lineno, preview: preview})
-                    n = n + 1
+                    if Regex.test(ln, re_case) {
+                        var preview str = ln
+                        if preview.len() > 200 {
+                            preview = preview.substr(0, 200)
+                        }
+                        items.push({file: fpath, line: lineno, preview: preview})
+                        n = n + 1
+                    }
                 }
             }
         } catch {

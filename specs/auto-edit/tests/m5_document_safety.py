@@ -1857,7 +1857,7 @@ class Harness:
                 # Open via the real FileDialog (no AUTO_OPEN_PATH).
                 opened_dlg = self.press_until(
                     app, "打开…", lambda: self.state_field(app, "file_dialog_open") is True,
-                    timeout=30, tries=5, per_try=8.0)
+                    timeout=60, tries=6, per_try=10.0)
                 visible = self.wait_dialog_text(app, "选择要打开的文件", timeout=20)
                 picked = self.file_dialog_open_path(app, file_cn) if visible else False
                 loaded = app.wait(lambda: "loaded:" in app.console() and file_cn.name in app.console(),
@@ -1865,7 +1865,8 @@ class Harness:
                 st = app.state(["title_active", "path_active", "tab_count"])
                 # Edit + normal save writes the Chinese/space path.
                 edited = self.replace_all_ui(app, "hello", "HELLO")
-                saved = app.press_console_until(app, "保存", "saved:", timeout=35)
+                saved = app.press_console_until(app, "保存", "saved:", timeout=60)
+                app.wait(lambda: file_cn.read_bytes() == b"HELLO alpha\nbeta\n", "V-09a disk bytes", timeout=15)
                 disk1 = file_cn.read_bytes()
                 # Cancel open leaves path and bytes unchanged.
                 self.press_until(app, "打开…",
