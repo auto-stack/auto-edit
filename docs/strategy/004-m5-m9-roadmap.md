@@ -7,25 +7,25 @@
 | 阶段 | 用户要完成的事 | 依赖与状态 |
 |---|---|---|
 | M5 文件与文档可靠性 | 打开、修改、保存、关闭、重启，原件和草稿都有明确去向 | 已完成（[PLAN-034](../plans/archived/034-m5-document-safety.md)，三仓已合入） |
-| M6 日常文本编辑 | 用默认键位连续五个工作日处理日志、配置、笔记和源文件 | [035](../plans/archived/035-m6-find-replace.md) 与 [036](../plans/archived/036-m6-daily-editing.md) 已归档（三仓已合入），[037](../plans/037-m6-editing-performance.md) 可开始 T-03 交接，五日试用待开展 |
+| M6 日常文本编辑 | 用默认键位连续五个工作日处理日志、配置、笔记和源文件 | [035](../plans/archived/035-m6-find-replace.md)、[036](../plans/archived/036-m6-daily-editing.md) 与 [037](../plans/archived/037-m6-editing-performance.md) 均已合入归档；代码收口完成，五日试用待开展 |
 | M7 连续代码编辑 | 在多个文件与视图之间快速定位和修改代码 | 038～044 均为候选，优先 038 命令面板与快速打开 |
 | M8 轻量工程工作台 | 在 AutoEdit 内完成一次真实 AutoLang 工程的修复和验证 | 依赖 M7 的导航、命令和版本规则，候选 |
 | M9 大文件与变更审阅 | 审查大体量文件或一批变更，逐块决定如何处理 | 复用 M5 保存、M7 性能基线和 M8 变更来源，候选 |
 
 ## 计划状态与执行顺序
 
-**036 已三仓合入并归档。** 037 可按 036 交接提交开始 T-03 校准与正式基线测量，并同步开展 M6 五日试用。任何阶段一旦确认原稿或草稿丢失，立即按 P0 处理。
+**035～037 均已合入归档，M6 代码全部收口。** 五个工作日日常试用（含 V-12 物理微软拼音候选窗与高 DPI 人工核对）待开展；下一步可启动 M7（`038` 命令面板与快速打开）。任何阶段一旦确认原稿或草稿丢失，立即按 P0 处理。
 
 | 顺序 | 计划与状态 | 下一步及交接条件 |
 |---|---|---|
 | 1 · 已交付 | [036 日常编辑](../plans/archived/036-m6-daily-editing.md) · 已归档，11/11 项完成 | 三仓已合入（`auto-lang` `c468df5149`、`auto-ui` `a9fd21a31`、`auto-edit` `fca04c8`）；见[交付报告](../reports/036-m6-daily-editing-report.md)与[复审报告](../reviews/036-m6-daily-editing-review.md)。V-12 物理微软拼音候选窗视觉复核纳入五日试用 |
-| 2 · 当前 | [037 性能](../plans/037-m6-editing-performance.md) · 待执行，0/11 | 036 已交接三仓主线提交与交互脚本，按 T-01 → T-02 → T-03 校准并建正式基线，T-05 优先验证持续输入时的备份安全 |
+| 2 · 已交付 | [037 性能](../plans/archived/037-m6-editing-performance.md) · 已归档，11/11 项完成 | 已合入（`auto-ui` `6b3cde565`、`auto-edit` `7e6ffbb`，`auto-lang` 无变更）；1 MiB 逐键复制 `2,097,177→175 B`（11,984×↓）、全文读取 `2→0`、`p95` 5/5 改善（`-32.62ms`），V-11 持续输入落盘与强杀恢复通过，15 套桌面回归全过。详见[交付报告](../reports/037-m6-editing-performance-report.md)与[复审报告](../reviews/037-m6-editing-performance-review.md) |
 | 并行 | M6 五日试用 · 待开始 | 基于 036 主线交付即可开始记录（含 V-12 物理微软拼音候选窗与高 DPI 人工核对），037 合入后复测受影响场景。035～037 验收与试用均通过才结束 M6 |
 | 3 · 后续 | M7 → M8 → M9 · 候选 | M7 先评估 038，041 可提前验证共享文档风险。连续编码验收后推进工程工作台，再扩展大文件与变更审阅 |
 
 **暂停**　[029 版本化审阅](../plans/029-l1-versioned-review.md) 保留 T-01（1/7）。其生命周期字段仍为 `executing`，以人工暂停记录为准。实现、准备和上游立项都不排期，迁移完成或进入 M9 均不自动恢复。
 
-**已归档**　[001～028、030～036](../plans/archived/) 共 36 份，历史上两份 033 保留原编号。最近交付的 [034 文档保护](../plans/archived/034-m5-document-safety.md) 为 12/12，[035 查找替换](../plans/archived/035-m6-find-replace.md) 为 11/11，[036 日常编辑](../plans/archived/036-m6-daily-editing.md) 为 11/11，均已三仓合入。工作量估算见[评估 §1](003-readiness-assessment.md)。
+**已归档**　[001～028、030～037](../plans/archived/) 共 37 份，历史上两份 033 保留原编号。最近交付的 [034 文档保护](../plans/archived/034-m5-document-safety.md) 为 12/12，[035 查找替换](../plans/archived/035-m6-find-replace.md) 为 11/11，[036 日常编辑](../plans/archived/036-m6-daily-editing.md) 为 11/11，[037 性能](../plans/archived/037-m6-editing-performance.md) 为 11/11，均已合入主线。工作量估算见[评估 §1](003-readiness-assessment.md)。
 
 ## M5 · 文件与文档可靠性
 
@@ -50,13 +50,9 @@
 - **验证结果**：`m6_daily_editing` `av/merged full` 15/15、四组合 `core` 5/5；`m6_find_replace` `av/merged full` 11/11、四组合 `core` 6/6；`m5_document_safety` 可运行项 20/20（`V-01` 继承自 034）、四组合 `core` 6/6；`desktop_mcp.py` 138/139 + `T18` 定向 16/16；`auto-lang`/`auto-ui` 变基后 Rust nextest、`m5_v06_large_file_threshold_matrix` 与 dev 构建全部通过。详见[复审报告](../reviews/036-m6-daily-editing-review.md)与[交付报告](../reports/036-m6-daily-editing-report.md)。
 - **保留项**：V-12 物理微软拼音候选窗跟随与高 DPI 视觉确认列入 M6 五日试用人工项；`ape_diff_e2e.py` 的 `m=20` 失败与 035 基线一致。
 
-### [PLAN-037 · 编辑性能与响应性](../plans/037-m6-editing-performance.md)（已立项，待执行）
+### [PLAN-037 · 编辑性能与响应性](../plans/archived/037-m6-editing-performance.md)（已完成并归档）
 
-**用户任务**是在普通文件、长行和大文件之间切换，持续输入、滚动和保存，能在备份与插件运行期间继续编辑，异常退出后找回最近确认的内容。
-
-- 提前准备独立驱动、错误样本和时钟方案。036 交接后校准时钟，在同一交互版本建立正式基线。固定 AV、A2R 与后端拓扑，分别记录启动到可输入、键入到显示 P50/P95、真实滚动、切页、保存、内存和备份延迟。覆盖 1、10、49、50、51、100 MiB 及长行。
-- auto-edit 核对输入、刷新和备份调度，auto-ui 核对全文复制、布局、帧和插件事件，auto-lang 按证据优化 Rope 或事件接口。持续输入若导致备份停滞，按 P0 先处理。不得通过丢事件、停备份或关闭必要的插件功能改善结果。
-- 先冻结测量口径、样本与允许波动，再逐个修复瓶颈并同机配对复测。[历史预算](../../tools/bench/budgets.json)只用于同口径项目。保留原始结果、最慢样本和功能回归，验收见 PLAN-037 §7。
+已合入主线交付（`auto-ui` `6b3cde565`、`auto-edit` `7e6ffbb`；`auto-lang` `c468df5149` 零源码变更）。交付 `m6_responsiveness.py` 可重放驱动与门控 `[M6-PERF]` 观测通道，修复 `DraftTick` 持续输入饥饿、实现局部行切片增量与 APE 惰性全文读取并缓存帧探针开关。1 MiB 逐键复制 `2,097,177→175 B`（`full_text_reads` `2→0`、`p95` 5/5 改善 `-32.62ms`），10 MiB `20,971,545→175 B`，V-11 与 15 套桌面回归全过；~4 Hz 空闲重绘与 10 MiB 剩余整形提交耗时（约 955ms）记为 M7 后续线索。详见[复审报告](../reviews/037-m6-editing-performance-review.md)与[交付报告](../reports/037-m6-editing-performance-report.md)。
 
 ### M6 完成条件
 
