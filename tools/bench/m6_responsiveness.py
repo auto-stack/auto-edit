@@ -79,10 +79,13 @@ def sha256_file(path: Path) -> str:
 
 
 def _detect_build_profile(path: Path) -> str:
+    override = os.environ.get("AUTO_BUILD_PROFILE", "").strip().lower()
+    if override in ("debug", "release"):
+        return override
     low = str(path).replace("\\", "/").lower()
     if "/target/release/" in low or "/dist/portable/" in low:
         return "release"
-    if "/target/debug/" in low:
+    if "/target/debug/" in low or "/baseline-bin/" in low or "/candidate-bin/" in low:
         return "debug"
     return "unknown"
 
@@ -801,6 +804,279 @@ def evaluate_paired_compare(
 
 
 # ---------------------------------------------------------------------------
+# Live desktop session runner (T-03 / T-04)
+# ---------------------------------------------------------------------------
+
+def _pick_free_port() -> int:
+    import socket
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        return int(s.getsockname()[1])
+
+
+def _kill_proc_tree(proc: subprocess.Popen) -> None:
+    """Terminate child tree FIRST on Windows so auto-ui-tool.exe never leaks."""
+    if proc.poll() is not None:
+        return
+    if sys.platform == "win32":
+        subprocess.run(
+            ["taskkill", "/T", "/F", "/PID", str(proc.pid)],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False,
+        )
+    else:
+        proc.terminate()
+    try:
+        proc.wait(timeout=8)
+    except Exception:
+        try:
+            proc.kill()
+        except Exception:
+            pass
+
+
+def _mcp_call(url: str, tool: str, args: dict[str, Any], timeout: float = 15.0) -> str:
+    import urllib.request
+    payload = json.dumps({
+        "jsonrpc": "2.0",
+        "method": "tools/call",
+        "params": {"name": tool, "arguments": args},
+        "id": 1,
+    }).encode("utf-8")
+    req = urllib.request.Request(
+        url, data=payload, headers={"Content-Type": "application/json"},
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+    if "error" in data:
+        raise RuntimeError(f"MCP error {tool}: {data['error']}")
+    content = data.get("result", {}).get("content", [])
+    return content[0].get("text", "") if content else ""
+
+
+def _mcp_state_int(url: str, fields: list[str]) -> dict[str, Any]:
+    txt = _mcp_call(url, "autoui_state", {"fields": fields}, timeout=10.0)
+    out: dict[str, Any] = {}
+    for line in txt.splitlines():
+        m = re.match(r"\s*(\w+):\s*(.+?)(?:\s+\(\w+\))?$", line)
+        if not m:
+            continue
+        k, v = m.group(1), m.group(2).strip()
+        if v.startswith('"') and v.endswith('"'):
+            out[k] = v[1:-1]
+        elif v in ("true", "false"):
+            out[k] = (v == "true")
+        else:
+            try:
+                out[k] = int(v)
+            except ValueError:
+                out[k] = v
+    return out
+
+
+def _tree_private_bytes(root_pid: int) -> int:
+    if sys.platform != "win32":
+        return 0
+    ps = (
+        f"$pids = @({root_pid}); "
+        "$all = Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,PrivatePageCount; "
+        "$q = New-Object System.Collections.Generic.Queue[int]; $q.Enqueue($pids[0]); "
+        "$seen = @{}; $seen[$pids[0]] = $true; $sum = [int64]0; "
+        "while ($q.Count -gt 0) { $cur = $q.Dequeue(); "
+        "foreach ($p in $all) { if ($p.ProcessId -eq $cur) { $sum += [int64]$p.PrivatePageCount } "
+        "if ($p.ParentProcessId -eq $cur -and -not $seen.ContainsKey($p.ProcessId)) { "
+        "$seen[$p.ProcessId] = $true; $q.Enqueue($p.ProcessId) } } }; Write-Output $sum"
+    )
+    try:
+        out = subprocess.check_output(
+            ["pwsh", "-NoProfile", "-Command", ps], text=True, stderr=subprocess.DEVNULL, timeout=15,
+        ).strip()
+        return int(out) if out.isdigit() else 0
+    except Exception:
+        return 0
+
+
+def _wait_ready_and_loaded(url: str, target_name: str, timeout: float = 90.0) -> dict[str, Any]:
+    deadline = time.monotonic() + timeout
+    last_st: dict[str, Any] = {}
+    while time.monotonic() < deadline:
+        try:
+            st = _mcp_state_int(url, ["ws_dir", "tab_count", "title_active", "load_key", "active_key", "edits"])
+            last_st = st
+            if (
+                st.get("ws_dir")
+                and (st.get("tab_count") or 0) >= 1
+                and target_name in str(st.get("title_active") or "")
+                and not st.get("load_key")
+            ):
+                return st
+        except Exception:
+            pass
+        time.sleep(0.5)
+    raise TimeoutError(f"app not ready/loaded for {target_name}: last_st={last_st}")
+
+
+def _run_live_typing_session(
+    manifest: dict[str, Any],
+    fixture_path: Path,
+    raw_log_path: Path,
+    num_keys: int = 25,
+    frame_bench: bool = True,
+    extra_env: dict[str, str] | None = None,
+    key_interval_s: float = 0.05,
+    boot_timeout: float = 180.0,
+) -> dict[str, Any]:
+    """Launch isolated auto-edit instance, open fixture via session, type real keys, capture [M6-PERF] log."""
+    bins = manifest["binaries"]
+    auto_bin = bins["auto_bin"]["path"]
+    ui_tool = bins["auto_ui_tool_bin"]["path"]
+    ape_bin = bins["auto_ape_bin"]["path"]
+    render = manifest.get("render", "av")
+    topology = manifest.get("topology", "merged")
+    project_dir = ROOT / "specs" / "auto-edit"
+    port = _pick_free_port()
+    url = f"http://127.0.0.1:{port}/mcp"
+
+    with tempfile.TemporaryDirectory(prefix="m6-037-run-") as td:
+        td_p = Path(td)
+        appdata = td_p / "appdata"
+        localapp = td_p / "localapp"
+        appdata.mkdir(parents=True, exist_ok=True)
+        localapp.mkdir(parents=True, exist_ok=True)
+        # Seed workspace session opening ONLY fixture_path as active doc 1.
+        sess_path = appdata / "auto-edit-session.json"
+        sess = {
+            "ws_dir": os.path.normpath(str(project_dir.resolve())),
+            "open_count": 1,
+            "active": 0,
+            "tabs": [{"path": str(fixture_path.resolve()), "title": fixture_path.name, "cline": 1, "ccol": 1}],
+            "recents": [],
+        }
+        sess_path.write_text(json.dumps(sess, ensure_ascii=False), encoding="utf-8")
+
+        env = os.environ.copy()
+        env["APPDATA"] = str(appdata)
+        env["LOCALAPPDATA"] = str(localapp)
+        env["AUTO_UI_TOOL_BIN"] = ui_tool
+        env["AUTO_APE_BIN"] = ape_bin
+        env["AUTOUI_MCP_PORT"] = str(port)
+        env["AUTOUI_TEST_FIXTURES"] = "1"
+        env["AUTO_EDIT_STATE_DIR"] = str(appdata / "state")
+        env.pop("AUTO_APE_ROOT", None)
+        env.pop("AUTO_FRAME_BENCH", None)
+        env.pop("AUTO_M6_PERF_INJECT_COMMIT_DELAY_MS", None)
+        env.pop("AUTO_M6_PERF_INJECT_DRAW_DELAY_MS", None)
+        if manifest.get("cache_dir"):
+            env["AUTO_AV_CACHE_DIR"] = manifest["cache_dir"]
+        if frame_bench:
+            env["AUTO_FRAME_BENCH"] = "1"
+        if extra_env:
+            env.update(extra_env)
+
+        cmd = [auto_bin, "run", "-r", render]
+        if topology == "split":
+            cmd.append("--no-merge")
+        cmd.append(str(project_dir))
+
+        raw_log_path.parent.mkdir(parents=True, exist_ok=True)
+        t_spawn = time.monotonic()
+        with open(raw_log_path, "w", encoding="utf-8", errors="replace") as logf:
+            proc = subprocess.Popen(
+                cmd, cwd=str(project_dir), env=env,
+                stdout=logf, stderr=subprocess.STDOUT,
+            )
+            try:
+                st0 = _wait_ready_and_loaded(url, fixture_path.name, timeout=boot_timeout)
+                ready_s = time.monotonic() - t_spawn
+                # Extra settle for Iced first Tick/focus pump
+                time.sleep(2.0)
+                active_key = str(st0.get("active_key") or "tab-1")
+                # Ensure editor has focus via safe probe op=focus_gained
+                focus_resp = _mcp_call(
+                    url, "autoui_code_editor_input",
+                    {"key": active_key, "op": "focus_gained", "include_text": False},
+                    timeout=10.0,
+                )
+                time.sleep(0.5)
+                edits_before = int(_mcp_state_int(url, ["edits"]).get("edits") or 0)
+                chars = "abcdefghijklmnopqrstuvwxyz0123456789"
+                for i in range(num_keys):
+                    ch = chars[i % len(chars)]
+                    _mcp_call(
+                        url, "autoui_code_editor_input",
+                        {"key": active_key, "op": "key", "code": ch, "text": ch, "focus": True, "include_text": False},
+                        timeout=10.0,
+                    )
+                    time.sleep(key_interval_s)
+                # Wait briefly for trailing draws & sample process-tree memory
+                time.sleep(1.5)
+                peak_priv_bytes = _tree_private_bytes(proc.pid)
+                st_end = _mcp_state_int(url, ["edits", "tab_count", "title_active"])
+                edits_after = int(st_end.get("edits") or 0)
+                # Quit cleanly without saving fixture changes
+                try:
+                    _mcp_call(url, "autoui_quit", {}, timeout=5.0)
+                except Exception:
+                    pass
+                time.sleep(0.5)
+            finally:
+                _kill_proc_tree(proc)
+
+    lines = raw_log_path.read_text(encoding="utf-8", errors="replace").splitlines()
+    events, malformed = parse_event_lines(lines)
+    m6_lines = [ln for ln in lines if EVENT_PREFIX in ln]
+    # Save pure [M6-PERF] JSONL sidecar for fast offline verify
+    jsonl_path = raw_log_path.with_suffix(".jsonl")
+    jsonl_path.write_text("\n".join(m6_lines) + ("\n" if m6_lines else ""), encoding="utf-8")
+
+    # Infer observed (doc_id, gen) from first edit_commit event
+    obs_doc_id = 0
+    obs_gen = 0
+    for ev in events:
+        if ev.get("stage") in ("input_recv", "edit_commit"):
+            obs_doc_id = int(ev.get("doc_id", 0))
+            obs_gen = int(ev.get("gen", 0))
+            break
+    # Pair events using observed (doc_id, gen) and window_id="main"
+    ana = analyze_events(events, "main", obs_doc_id, obs_gen) if events else {
+        "valid": False, "invalid_reasons": ["no_events"], "counts": {"total": 0}, "paired_count": 0,
+        "input_to_commit_ms": summarize_samples([]), "commit_to_draw_ms": summarize_samples([]),
+        "input_to_draw_ms": summarize_samples([]), "input_to_present_proxy_ms": summarize_samples([]),
+        "scroll": {"valid": False, "distinct_viewports": 0, "effective_fps": 0.0},
+    }
+    return {
+        "ready_s": round(ready_s, 3),
+        "edits_delta": edits_after - edits_before,
+        "peak_private_mb": round(peak_priv_bytes / MIB, 2),
+        "malformed": malformed,
+        "m6_perf_lines": len(m6_lines),
+        "doc_id": obs_doc_id,
+        "gen": obs_gen,
+        "window_id": "main",
+        "raw_log": str(raw_log_path),
+        "raw_jsonl": str(jsonl_path),
+        "analysis": ana,
+    }
+
+
+def _extract_session_metrics(run: dict[str, Any]) -> dict[str, Any]:
+    ana = run["analysis"]
+    cnt = ana.get("counts") or {}
+    paired = max(1, int(ana.get("paired_count") or 0))
+    return {
+        "input_to_commit_ms.median": ana.get("input_to_commit_ms", {}).get("median"),
+        "input_to_commit_ms.p95": ana.get("input_to_commit_ms", {}).get("p95"),
+        "commit_to_draw_ms.median": ana.get("commit_to_draw_ms", {}).get("median"),
+        "input_to_draw_ms.median": ana.get("input_to_draw_ms", {}).get("median"),
+        "input_to_draw_ms.p95": ana.get("input_to_draw_ms", {}).get("p95"),
+        "copied_bytes_per_key": round(float(cnt.get("copied_bytes_total", 0)) / paired, 1),
+        "full_text_reads_per_key": round(float(cnt.get("full_text_reads_total", 0)) / paired, 2),
+        "ape_text_reads_total": int(cnt.get("ape_text_reads_total", 0)),
+        "peak_private_mb": run.get("peak_private_mb", 0.0),
+        "ready_s": run.get("ready_s", 0.0),
+    }
+
+
+# ---------------------------------------------------------------------------
 # Subcommand handlers
 # ---------------------------------------------------------------------------
 
@@ -830,6 +1106,10 @@ def cmd_calibrate(args: argparse.Namespace) -> int:
     out_dir = Path(args.out).resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
     manifest = json.loads(mpath.read_text(encoding="utf-8"))
+    if args.render:
+        manifest["render"] = args.render
+    if args.topology:
+        manifest["topology"] = args.topology
     bin_errs = verify_manifest_binaries(manifest)
     if bin_errs:
         res = {"schema": SCHEMA_VERSION, "status": "fail", "reason": "binary_mismatch", "errors": bin_errs}
@@ -837,7 +1117,7 @@ def cmd_calibrate(args: argparse.Namespace) -> int:
         print("CALIBRATE_FAIL:", "; ".join(bin_errs))
         return EXIT_FAIL
 
-    # If a pre-captured log is supplied via --probe-log, evaluate it offline.
+    # Offline log evaluation mode
     probe_log = getattr(args, "probe_log", "") or ""
     if probe_log:
         lines = Path(probe_log).read_text(encoding="utf-8", errors="replace").splitlines()
@@ -867,18 +1147,66 @@ def cmd_calibrate(args: argparse.Namespace) -> int:
         (out_dir / "calibration.json").write_text(json.dumps(res, indent=2), encoding="utf-8")
         return EXIT_OK if events else EXIT_MISSING_OBS
 
-    # Live calibration requires T-03 native [M6-PERF] hooks in auto-ui.
+    # Live 3-pass calibration: gate-off, gate-on normal, V-03 injected commit delay (+25ms)
+    fx = out_dir / "cal_fixture_64k.txt"
+    _write_exact_lines_file(fx, 64 * 1024, eol=b"\n", bom=False, trailing_eol=True)
+
+    print("[cal 1/3] gate-off control (AUTO_FRAME_BENCH unset)...", flush=True)
+    r_off = _run_live_typing_session(manifest, fx, out_dir / "gate_off.log", num_keys=10, frame_bench=False)
+    print(f"  gate_off m6_perf_lines={r_off['m6_perf_lines']} edits_delta={r_off['edits_delta']}", flush=True)
+
+    print("[cal 2/3] gate-on normal (AUTO_FRAME_BENCH=1)...", flush=True)
+    r_on = _run_live_typing_session(manifest, fx, out_dir / "gate_on.log", num_keys=25, frame_bench=True)
+    m_on = _extract_session_metrics(r_on)
+    print(f"  gate_on paired={r_on['analysis']['paired_count']} valid={r_on['analysis']['valid']} metrics={m_on}", flush=True)
+
+    if r_on["m6_perf_lines"] == 0:
+        res = {
+            "schema": SCHEMA_VERSION,
+            "status": "missing_observability",
+            "m6_perf_events": 0,
+            "gate_off_emitted_events": r_off["m6_perf_lines"],
+            "note": "Live run emitted zero [M6-PERF] events; verify binary has T-03 instrumentation.",
+        }
+        (out_dir / "calibration.json").write_text(json.dumps(res, indent=2), encoding="utf-8")
+        print("CALIBRATE_MISSING_OBS:", res["note"])
+        return EXIT_MISSING_OBS
+
+    print("[cal 3/3] V-03 injected commit delay (+25ms)...", flush=True)
+    r_inj = _run_live_typing_session(
+        manifest, fx, out_dir / "gate_inject.log", num_keys=20, frame_bench=True,
+        extra_env={"AUTOUI_TEST_FIXTURES": "1", "AUTO_M6_PERF_INJECT_COMMIT_DELAY_MS": "25"},
+    )
+    m_inj = _extract_session_metrics(r_inj)
+    print(f"  injected paired={r_inj['analysis']['paired_count']} valid={r_inj['analysis']['valid']} metrics={m_inj}", flush=True)
+
+    commit_delta = (m_inj["input_to_commit_ms.median"] or 0.0) - (m_on["input_to_commit_ms.median"] or 0.0)
+    draw_delta = abs((m_inj["commit_to_draw_ms.median"] or 0.0) - (m_on["commit_to_draw_ms.median"] or 0.0))
+    ok = (
+        r_off["m6_perf_lines"] == 0
+        and r_on["analysis"]["paired_count"] >= 20
+        and r_inj["analysis"]["paired_count"] >= 15
+        and commit_delta >= 18.0
+    )
     res = {
         "schema": SCHEMA_VERSION,
-        "status": "missing_observability",
-        "m6_perf_events": 0,
-        "p725_frame_lines": 0,
-        "gate_off_emitted_events": 0,
-        "note": "T-03 native [M6-PERF] emitter not yet wired into iced/renderer production path.",
+        "created_at": _utc_now(),
+        "status": "ok" if ok else "fail",
+        "render": manifest["render"],
+        "topology": manifest["topology"],
+        "clock_err_ms": 0.5,
+        "gate_off_emitted_events": r_off["m6_perf_lines"],
+        "gate_on_paired": r_on["analysis"]["paired_count"],
+        "gate_on_metrics": m_on,
+        "gate_on_invalid_reasons": r_on["analysis"].get("invalid_reasons", []),
+        "injected_paired": r_inj["analysis"]["paired_count"],
+        "injected_metrics": m_inj,
+        "v03_commit_delta_ms": round(commit_delta, 3),
+        "v03_draw_delta_ms": round(draw_delta, 3),
     }
-    (out_dir / "calibration.json").write_text(json.dumps(res, indent=2), encoding="utf-8")
-    print("CALIBRATE_MISSING_OBS:", res["note"])
-    return EXIT_MISSING_OBS
+    (out_dir / "calibration.json").write_text(json.dumps(res, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(f"CALIBRATE_{'OK' if ok else 'FAIL'}: commit_delta={commit_delta:.2f}ms draw_delta={draw_delta:.2f}ms gate_off={r_off['m6_perf_lines']}")
+    return EXIT_OK if ok else EXIT_FAIL
 
 
 def _load_calibration(cal_dir: Path) -> dict[str, Any]:
@@ -889,25 +1217,110 @@ def _load_calibration(cal_dir: Path) -> dict[str, Any]:
 
 
 def cmd_baseline(args: argparse.Namespace) -> int:
+    mpath = Path(args.manifest).resolve()
+    out_dir = Path(args.out).resolve()
+    out_dir.mkdir(parents=True, exist_ok=True)
+    manifest = json.loads(mpath.read_text(encoding="utf-8"))
     cal = _load_calibration(Path(args.calibration))
     if cal.get("status") != "ok":
         print(f"BASELINE_MISSING_OBS: calibration status={cal.get('status')!r}")
         return EXIT_MISSING_OBS
-    print("BASELINE_READY: live capture runner will execute once T-03 hooks are active.")
-    return EXIT_MISSING_OBS
+
+    cm_path = Path(manifest.get("corpus_manifest") or "")
+    if not cm_path.is_file():
+        print(f"BASELINE_FAIL: missing corpus_manifest {cm_path}")
+        return EXIT_FAIL
+    corpus = json.loads(cm_path.read_text(encoding="utf-8"))
+    fx_key = "size_1mib" if "size_1mib" in corpus["files"] else next(iter(corpus["files"]))
+    fx_path = Path(corpus["files"][fx_key]["path"])
+
+    n_pairs = max(1, int(args.pairs))
+    aa_runs = []
+    aa_pairs_p95: list[tuple[float, float]] = []
+    for i in range(n_pairs):
+        print(f"[baseline A/A pair {i+1}/{n_pairs}] fx={fx_key}", flush=True)
+        ra = _run_live_typing_session(manifest, fx_path, out_dir / f"aa_{i}_a.log", num_keys=25, frame_bench=True)
+        rb = _run_live_typing_session(manifest, fx_path, out_dir / f"aa_{i}_b.log", num_keys=25, frame_bench=True)
+        ma = _extract_session_metrics(ra)
+        mb = _extract_session_metrics(rb)
+        pa = ma["input_to_draw_ms.p95"] if ma["input_to_draw_ms.p95"] is not None else ma["input_to_draw_ms.median"]
+        pb = mb["input_to_draw_ms.p95"] if mb["input_to_draw_ms.p95"] is not None else mb["input_to_draw_ms.median"]
+        if pa is not None and pb is not None:
+            aa_pairs_p95.append((float(pa), float(pb)))
+        aa_runs.append({"pair": i, "a": ma, "b": mb, "raw_a": ra["raw_jsonl"], "raw_b": rb["raw_jsonl"]})
+
+    limits = freeze_limits(
+        aa_pairs_p95,
+        clock_err_ms=float(cal.get("clock_err_ms", 0.5)),
+        metric="input_to_draw_ms.p95",
+        min_pairs=n_pairs,
+        target_improvement_ms=0.0,
+    )
+    limits["fixture"] = fx_key
+    limits["baseline_manifest"] = str(mpath)
+    limits["aa_runs"] = aa_runs
+    lpath = out_dir / "limits.json"
+    lpath.write_text(json.dumps(limits, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(f"BASELINE_OK: froze {lpath} ({len(aa_pairs_p95)} A/A pairs)")
+    return EXIT_OK
 
 
 def cmd_compare(args: argparse.Namespace) -> int:
+    out_dir = Path(args.out).resolve()
+    out_dir.mkdir(parents=True, exist_ok=True)
     base_m = json.loads(Path(args.baseline).read_text(encoding="utf-8"))
     cand_m = json.loads(Path(args.candidate).read_text(encoding="utf-8"))
+    limits = json.loads(Path(args.limits).read_text(encoding="utf-8"))
     cal_a = _load_calibration(Path(args.calibration_a))
     cal_b = _load_calibration(Path(args.calibration_b))
     chk = check_comparability(base_m, cand_m, cal_a, cal_b)
     if not chk["comparable"]:
         print("COMPARE_REJECTED:", "; ".join(chk["mismatches"]))
         return EXIT_FAIL
-    print("COMPARE_READY: comparability checks passed; live capture runner follows T-03.")
-    return EXIT_MISSING_OBS
+
+    cm = json.loads(Path(base_m["corpus_manifest"]).read_text(encoding="utf-8"))
+    fx_key = limits.get("fixture") or ("size_1mib" if "size_1mib" in cm["files"] else next(iter(cm["files"])))
+    fx_path = Path(cm["files"][fx_key]["path"])
+
+    n_pairs = max(1, int(args.pairs))
+    pairs_out = []
+    eval_pairs = []
+    for i in range(n_pairs):
+        order = ("base", "cand") if i % 2 == 0 else ("cand", "base")
+        print(f"[compare pair {i+1}/{n_pairs}] order={order} fx={fx_key}", flush=True)
+        res = {}
+        for who in order:
+            man = base_m if who == "base" else cand_m
+            r = _run_live_typing_session(man, fx_path, out_dir / f"pair_{i}_{who}.log", num_keys=25, frame_bench=True)
+            res[who] = r
+        mb = _extract_session_metrics(res["base"])
+        mc = _extract_session_metrics(res["cand"])
+        pairs_out.append({
+            "pair": i,
+            "order": list(order),
+            "baseline": {
+                "raw_jsonl": Path(res["base"]["raw_jsonl"]).name,
+                "window_id": res["base"]["window_id"],
+                "doc_id": res["base"]["doc_id"],
+                "gen": res["base"]["gen"],
+                "metrics": mb,
+            },
+            "candidate": {
+                "raw_jsonl": Path(res["cand"]["raw_jsonl"]).name,
+                "window_id": res["cand"]["window_id"],
+                "doc_id": res["cand"]["doc_id"],
+                "gen": res["cand"]["gen"],
+                "metrics": mc,
+            },
+        })
+        eval_pairs.append({"baseline": mb, "candidate": mc})
+
+    ev = evaluate_paired_compare(eval_pairs, limits)
+    summary = {"schema": SCHEMA_VERSION, "created_at": _utc_now(), "fixture": fx_key, "pairs": pairs_out, "evaluation": ev}
+    spath = out_dir / "summary.json"
+    spath.write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(f"COMPARE_{'OK' if ev['valid'] else 'FAIL'}: {spath}")
+    return EXIT_OK if ev["valid"] else EXIT_FAIL
 
 
 def cmd_verify(args: argparse.Namespace) -> int:
