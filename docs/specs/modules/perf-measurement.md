@@ -776,3 +776,35 @@ count/window frozen 口径（61+fps），span 口径顶 55-57 对 54 薄余量
 （当前判定基=60Hz 面板×0.9，SD-01 PLAN-022 节口径延续）。
 v0.1-M4.4 tag 语义=「十行全绿/发布门解锁终态层」（Q-2 默认命名；
 打点=merge 期五检查点后惯例）。
+
+## M6 编辑性能与响应性测量协议（PLAN-037，SD-01）
+
+> 不重写 M4 历史预算与 L0/L1/L2 基线。本节记录 M6 新建的桌面可重放测量通道、
+> 探针开关、校准对照及配对判定语义（`tools/bench/m6_responsiveness.py`）。
+
+- **探针开关与零开销约束**：`[M6-PERF]` JSONL 观测由环境变量
+  `AUTO_FRAME_BENCH=1`（及 `segments_gate()`）显式开启；关闭时不写事件、
+  不递增复制/读取计数、不注入延迟（单测 `m6_perf_gate_off_zero_events_and_zero_counters`
+  与 `av/merged`/`rs/merged` live `gate_off=0` 实证）。
+- **事件与阶段**：统一携带 `pid`、`window_id`、`doc_id`、`gen`、`input_seq`、
+  `revision`、`frame_id`、`mono_ns`（单调时钟）及 `stage`（`input_recv`、
+  `edit_commit`、`draw_end`、`scroll_viewport`）。`draw_end` 明确标注为绘制
+  结束代理，不等同于合成器实际呈现；未取得呈现证据前不宣称屏幕显示延迟。
+- **反例与校准（V-01～V-03）**：`prepare` 记录三仓提交、二进制 SHA-256、
+  `build_profile`（`debug`/`release`）、`refresh_hz`、DPI 与种子语料清单；
+  `compare` 拒绝混用工具、缺失或失效校准及跨版本对比。`calibrate` 同时验证
+  `gate_off=0` 与 `edit_commit` 注入延迟（+25 ms，实测 `av/merged +25.19 ms`、
+  `rs/merged +25.03 ms`，`draw_delta <= 0.92 ms`）。
+- **A/A 噪声冻结与配对复算（V-07/V-13）**：修复前以同构建 A/A 重跑冻结
+  `reference/limits.json`；候选对比采用交替 AB/BA 独立进程运行并支持离线
+  `verify` 从原始 JSONL 逐样本重算 P50/P95（篡改摘要必拒）。
+  `copied_bytes_per_key` 与 `full_text_reads_per_key` 分离统计：局部行切片
+  复制经 `m6_note_slice_copied_bytes` 记账，不计入全文读取次数。
+- **滚动观测与范围边界（V-06）**：`m6_scroll_state()` 为 `!self.hosted`
+  路径补齐 `scroll_viewport`（`AUTO_EDITOR_NO_SCROLLER=1` 实测
+  `first_visible_line 0→560`、`scroll_offset_y 0→11200 px`、`distinct_viewports=50`）。
+  默认寄宿模式 `editor-scroll-{key}` 尚未作为 `vnode_N` `Scrollable` 暴露给
+  `autoui_action scroll`，真实 OS 滚轮与合成器呈现验证留待 M7 补齐。
+- **遗留口径备注**：`tools/bench/bench.py check` 仍检查旧提交距离 `>= 1588`，
+  新标签体系 `v0.6-M3.5-18-*` 下返回 exit 3；不影响 `m6_responsiveness.py`
+  与 `check_full_read`。

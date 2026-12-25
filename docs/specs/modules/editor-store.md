@@ -467,3 +467,20 @@ JSON 与 Python 本地包使用 `treesitter_query` 载荷绑定宿主内置 `jso
 - **语言选择**：“语言”菜单写每文档 `manual_lang`（空串=随会话的自动模式），
   `SyncByteMeta` 按大小写归一的后缀选择宿主语言（`.at`→AutoLang、`.json`、
   `.toml`、`.md`、`.py`、`.rs`、`.js`、`.ts`，其余纯文本），随会话恢复。
+
+## 局部行切片增量与测量开关缓存（PLAN-037 / M6，SD-02）
+
+> 来源：PLAN-037 T-06/T-08（`auto-ui @ 6b3cde565`、`auto-edit @ c5805d7`）。
+
+- **局部行切片增量（宿主）**：非分页、非 Vi、非撤销/重做且选区不超过 256 行的
+  `handle_key` 与 `ImeCommit` 改为调用 `try_capture_localized_pre_edit()` +
+  `buffer_line_slice()` + `commit_localized_edit()`，仅复制光标/选区周围有界
+  行切片并校验 rope/buffer 字节区间一致（不一致、分页、Vi 或大选区自动回退
+  全文对比）。实测 1 MiB 逐键复制 `2,097,177 B → 175 B`（`11,984×↓`）、
+  `full_text_reads_per_key: 2.0 → 0.0`（5/5 AB/BA 配对）；10 MiB 逐键复制
+  `20,971,545 B → 175 B`（`119,837×↓`）、`input_to_commit_ms.median 1,265.39 → 954.91 ms`。
+- **帧探针开关缓存**：`editor_store.at` 新增 `bench_frame_enabled bool = false`，
+  仅在 `LoadWorkspace` 初始化读取一次 `AUTO_FRAME_BENCH`，消除 `SrcChanged`
+  与 `CursorMoved` 路径的逐键 `env_str` 查询。
+- **探针关闭约束**：关闭 `AUTO_FRAME_BENCH` 时不采集事件、不保留测量正文、
+  不改变撤销、IME、查找、Diff 或分页全局坐标语义。

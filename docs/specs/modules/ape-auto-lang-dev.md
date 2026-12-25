@@ -29,3 +29,13 @@
 - `LspFormat` 改为通过 `code_editor_apply_edits` 提交 UTF-8 字节偏移批量编辑（绑定 `revision` 与 `source: "lsp_format"`），单步撤销，拒绝超界/重叠/拆分多字节字符/过期回复；分页大文件（`big`）与只读文档禁止全文格式化。
 - `LspFormat` 应用成功后自动更新脏态、触发 `DraftTick` 备份调度、标记 `DiffBufLiveMark(.tab)` 并派发 `store.ApeDocDidChange()`（使插件与 LSP 同步最新修订；后续同修订的重复 `did_change` 会按 `stale_skipped` 跳过）。
 - 保存成功通知改为 `ApeDocDidSaveFor(i)`，严格绑定实际保存的文档 `i`；取消、失败、冲突不派发。
+
+## M6 文档事件按需惰性取全文（PLAN-037，SD-03）
+
+- `run_ape_doc_event_with_store`（`auto-ui` `code_editor/core/{ape_parser,ape}.rs`）
+  新增 `needs_tier_a_text()` 与至多求值一次的 `read_lazy_text()`：`DidClose`、
+  被防抖吞并或无订阅者的文档事件不读取全文（`ape_text_reads_total == 0`）。
+- 仅在 Tier A 或活跃 LSP 实际消费时按对应版本读取一次只读快照；既有权限
+  边界、`did_save` 归属与关闭顺序保持不变。单测
+  `m6_perf_ape_doc_event_skips_full_text_when_debounced_or_unsubscribed`
+  覆盖防抖/未订阅零读取路径。

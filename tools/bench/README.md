@@ -120,3 +120,22 @@ validity, unlock}`。断言报告逐行显式终态（无静默缺席）：
 - **BENCH 标记先于 adopt 结果打印**（PLAN-006 rqhost 形态实勘，已随
   单 iced 化退役，历史在档）：死 daemon 上标记照达但窗未建——纯标记
   不证拓扑的原则延续：单 iced 门 = 后端就绪行 + 进程存活。
+
+## M6 编辑响应性驱动（PLAN-037）
+
+新增 `tools/bench/m6_responsiveness.py` 与 `tools/bench/test_m6_responsiveness.py`
+（以及持续输入草稿推进探针 `tools/bench/test_v11_continuous_draft.py`）：
+
+```powershell
+python -u -B tools/bench/m6_responsiveness.py selftest
+python -u -B tools/bench/m6_responsiveness.py prepare --role baseline --out $runDir
+python -u -B tools/bench/m6_responsiveness.py calibrate --manifest "$runDir/baseline.json" --render av --topology merged --out "$runDir/cal-av"
+python -u -B tools/bench/m6_responsiveness.py baseline --manifest "$runDir/baseline.json" --calibration "$runDir/cal-av" --pairs 5 --out "$runDir/reference"
+python -u -B tools/bench/m6_responsiveness.py compare --baseline "$runDir/baseline.json" --candidate "$runDir/candidate.json" --limits "$runDir/reference/limits.json" --calibration-a "$runDir/cal-a" --calibration-b "$runDir/cal-b" --pairs 5 --out "$runDir/paired"
+python -u -B tools/bench/m6_responsiveness.py verify --results "$runDir/paired" --limits "$runDir/reference/limits.json"
+python -u -B tools/bench/test_v11_continuous_draft.py
+```
+
+须显式设置 `AUTO_BIN`、`AUTO_UI_TOOL_BIN`、`AUTO_APE_BIN`（可选 `AUTO_AV_CACHE_DIR`）。
+`[M6-PERF]` 探针仅在 `AUTO_FRAME_BENCH=1` 时开启；`draw_end` 明确作为绘制结束
+代理而非合成器呈现。退出码：`0` 通过、`1` 失败、`3` 缺少必要观测或依赖。

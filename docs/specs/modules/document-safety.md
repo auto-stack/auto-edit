@@ -139,3 +139,16 @@ IME 预编辑不改正文；提交替换选区形成一次可撤销修改，切�
   处理器内无法在墙钟预算内排完，装载被回滚后逐拍重试，应用失去响应。
 - **偏好写入**：`SavePrefs` 以写入结果的布尔值判定成败；失败时提示“偏好
   写入失败，正文保存不受影响”，本次切换仍在内存中生效。
+
+### 10. 持续输入下的草稿推进（PLAN-037 / M6，SD-04）
+
+- **防饥饿**：`editor_store.at` 所有 7 处 `.draft_tick = 2` 置位点改为仅在
+  `!.draft_dirty_any` 时启动两拍倒计时（避免持续输入不断重置计数而无限推迟
+  `DraftFlushAll()`）；`DraftFlushAll()` 结束后若仍有未清脏页，自动以 2 拍
+  重试。
+- **验证（V-11）**：`tools/bench/test_v11_continuous_draft.py` 在单页持续输入
+  7.5 s（20 次编辑，间隔 0.35 s，期间不切页、不保存）下观测到 `draft_tick`
+  两次完成 `2 → 1 → 0` 并依次写出 `v1.dat`（51 B）与 `v2.dat`（58 B）及
+  `index.json`/`index.prev.json`；原文件未改动，强杀重启后恢复全部已确认编辑
+  （`draft: restored`，`recovered_len=63`）。分页副本恢复单测
+  `m5_v11_paged_draft_backup_restore` 同步通过（2.59 s）。

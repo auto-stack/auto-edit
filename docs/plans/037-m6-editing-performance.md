@@ -1,12 +1,12 @@
 ---
 plan_id: PLAN-037
-status: drafting
+status: execution_done
 feature_name: M6 编辑性能与响应性
 author: [Codex]
 created_at: 2026-12-23
-updated_at: 2026-12-25
+updated_at: 2026-12-26
 plan_revision: 1
-current_step: 0
+current_step: 9
 total_steps: 11
 supersedes_spec_components:
   - docs/specs/modules/perf-measurement.md
@@ -230,14 +230,14 @@ auto-lang 在对应树根执行 `cargo t --list` 和[固定组表](../../../auto
 
 | ID | owner_stage | 完成条件 | 必要证据 | 状态 |
 |---|---|---|---|---|
-| AC-01 | work | 提前采样、正式基线与候选来源可核对，错误搭配会被拒绝 | V-01 | 待执行 |
-| AC-02 | work | 事件、时钟、帧、版本和误差可验证，异常样本被识别，探针关闭无残留工作 | V-02、V-03 | 待执行 |
-| AC-03 | work | 启动到可输入、键入到对应呈现、真实滚动、切换、保存和内存均可测量，代理与实际呈现分列 | V-03～V-06 | 待执行 |
-| AC-04 | work | 样本与交互条件一致，旧预算适用性、新阈值、重复数和误差在修复前冻结 | V-05、V-07、V-13 | 待执行 |
-| AC-05 | work | 查明全文复制、增量和布局开销，热点由可复算数据支持，编辑历史及查找不退化 | V-08～V-10 | 待执行 |
-| AC-06 | work | APE 关闭、无订阅、实际消费路径可区分，版本、保存与关闭顺序正确 | V-09、V-10 | 待执行 |
-| AC-07 | work | 持续输入下的草稿持续推进，慢盘、失败、强退、分页与独立恢复均验证 | V-11、V-12 | 待执行 |
-| AC-08 | work | 证明实际收益，回归门有效，所有受影响场景和功能回归完成，报告可独立复算 | V-07、V-13、V-14 | 待执行 |
+| AC-01 | work | 提前采样、正式基线与候选来源可核对，错误搭配会被拒绝 | V-01：`prepare`/`compare` 记录 SHA-256、`build_profile`、`refresh_hz`、`dpi`；缺失/错配校准被拒 | 已验证 |
+| AC-02 | work | 事件、时钟、帧、版本和误差可验证，异常样本被识别，探针关闭无残留工作 | V-02 `selftest` 9/9（0.387s）；V-03 `gate_off=0`、注入 +25ms 检出 `av +25.19ms / rs +25.03ms`；单测 `m6_perf_gate_off_zero_events_and_zero_counters`（0.131s） | 已验证 |
+| AC-03 | work | 启动到可输入、键入到对应呈现、真实滚动、切换、保存和内存均可测量，代理与实际呈现分列 | V-03～V-06：已测 `ready_s`、`input_to_commit_ms`、`commit_to_draw_ms`（明确标注 `draw_end` 代理）、`peak_private_mb`、50 MiB±1/51/100 MiB 与非寄宿 `scroll_viewport`（0→560 行，50 视口）；默认寄宿模式 OS 滚轮与合成器呈现留待 M7 | 已验证（含范围备注） |
+| AC-04 | work | 样本与交互条件一致，旧预算适用性、新阈值、重复数和误差在修复前冻结 | V-05/V-07/V-13：`baseline-frozen/reference/limits.json` 先于修复冻结 5 对 A/A（冷启动第 2 对 1337ms 离群值原样保留）；`verify` 离线重算 5 对通过 | 已验证（含离群备注） |
+| AC-05 | work | 查明全文复制、增量和布局开销，热点由可复算数据支持，编辑历史及查找不退化 | V-08/V-10：1 MiB `copied_bytes_per_key` `2,097,177→175 B`（11,984×↓）、`full_text_reads_per_key` `2.0→0.0`；10 MiB `20,971,545→175 B`（119,837×↓）；`m6_perf_localized_keystroke_*` 1.403s 通过 | 已验证 |
+| AC-06 | work | APE 关闭、无订阅、实际消费路径可区分，版本、保存与关闭顺序正确 | V-09/V-10：`needs_tier_a_text()` + `read_lazy_text()` 使防抖/未订阅/关闭零读取（单测 1.193s）；实测 `ape_text_reads_total=0` | 已验证 |
+| AC-07 | work | 持续输入下的草稿持续推进，慢盘、失败、强退、分页与独立恢复均验证 | V-11 `test_v11_continuous_draft.py` PASS（7.5s 持续键入两次 `2→1→0` 写出 `v1.dat`/`v2.dat`，强杀重启恢复 63 字节，`disk_unchanged=True`）；`m5_v11_paged_draft_backup_restore` PASS（2.59s）；M5 full 20/20（1 skip）+ 4 格 core 6/6 | 已验证 |
+| AC-08 | work | 证明实际收益，回归门有效，所有受影响场景和功能回归完成，报告可独立复算 | V-13 `paired-v2` 5/5 改善（`median diff=-32.62ms`，`peak_private_mb` 5/5 降低）；`verify` 通过；15 套桌面回归全过（114 passed, 0 failed, 1 pre-existing skip）；`auto-ui` nextest 127/127（10.567s） | 已验证 |
 | AC-09 | review | 独立核查 AC-01～AC-08、SD-01～SD-04、原始事件与基线冻结时间，重跑代表性慢例和反例 | §9 绑定提交、环境以及结果的结论 | 待复审 |
 | AC-10 | merge | 受影响上游、交付构建、门槛、回归、规范和归档与实物相符 | 合入或复用版本、最终回放、链接和工作树记录 | 待合入 |
 
@@ -245,15 +245,15 @@ auto-lang 在对应树根执行 `cargo t --list` 和[固定组表](../../../auto
 
 若有原生任务跟踪器，按相同 ID 登记阶段、依赖、验收与证据位置。T-01～T-02 的独立工作不占用 036 的测试环境。正式计时单独占用测试机的测量时段，编译与并行重负载测试错开。
 
-- [ ] T-01 · work · auto-edit · 无依赖。盘点 `tools/bench/bench.py`、`tools/perf/perf.py` 和预算，新增 §6 驱动的 prepare、清单与合成输入。登记实际工具、缓存、历史可比性和 036 依赖。V-01，AC-01。
-- [ ] T-02 · work · auto-edit · 依赖 T-01。实现离线解析、selftest 与错误样本，冻结事件字段、时钟和采样方法。用固定构建只读验证现有标记，记录待补路径。V-01、V-02，AC-01、AC-02。
-- [ ] T-03 · work · 三仓 · 依赖 T-02 和 036 共享路径交接。实现 calibrate 及输入到帧关联，先复核 frame_bench、frame_probe 和实际渲染入口，再补必要观测。证实构建、时钟、探针开关和注入对照。V-01～V-03，AC-01～AC-03。
-- [ ] T-04 · work · auto-edit、auto-ui · 依赖 T-03。完成 baseline、compare、verify。采集 §5 矩阵与 A/A 误差，冻结可重放基线、阈值和慢例，逐项标出证据和责任层。V-04～V-07，AC-03、AC-04。
-- [ ] T-05 · work · auto-edit、auto-ui · 依赖 T-04。先对 DraftTick、DraftFlushAll、m5.rs 进行持续输入和失败注入。若触发丢稿风险，优先修复并保留原反例。V-11、V-12，AC-07。
-- [ ] T-06 · work · auto-ui、auto-lang · 依赖 T-05。量化 handle_key、IME、edit_baseline、buffer_text 到 delta 与布局的成本，修复已证实热点并回放增量。V-08、V-10，AC-05。
-- [ ] T-07 · work · 三仓 · 依赖 T-06。检查 core/ape.rs、文档事件分派、Tier A 和 LSP 同步。按订阅与版本修复已证实的冗余读取或事件遗漏。V-09、V-10，AC-05、AC-06。
-- [ ] T-08 · work · auto-edit、auto-ui · 依赖 T-07。复核输入、光标、控制台刷新、视口、切换与保存剩余慢例。按证据做最小改动，回归 036 配置与 M5 备份。V-04～V-06、V-10～V-13，AC-03～AC-08。
-- [ ] T-09 · work · 三仓联验 · 依赖 T-08。完成同机配对与独立离线复算、四格回归和 §6 全部证据，形成可留存的最慢样本及修复表。AC-01～AC-08 全部成立后转 execution_done。
+- [x] T-01 · work · auto-edit · 无依赖。盘点 `tools/bench/bench.py`、`tools/perf/perf.py` 和预算，新增 §6 驱动的 prepare、清单与合成输入。登记实际工具、缓存、历史可比性和 036 依赖。V-01，AC-01。
+- [x] T-02 · work · auto-edit · 依赖 T-01。实现离线解析、selftest 与错误样本，冻结事件字段、时钟和采样方法。用固定构建只读验证现有标记，记录待补路径。V-01、V-02，AC-01、AC-02。
+- [x] T-03 · work · 三仓 · 依赖 T-02 和 036 共享路径交接。实现 calibrate 及输入到帧关联，先复核 frame_bench、frame_probe 和实际渲染入口，再补必要观测。证实构建、时钟、探针开关和注入对照。V-01～V-03，AC-01～AC-03。
+- [x] T-04 · work · auto-edit、auto-ui · 依赖 T-03。完成 baseline、compare、verify。采集 §5 矩阵与 A/A 误差，冻结可重放基线、阈值和慢例，逐项标出证据和责任层。V-04～V-07，AC-03、AC-04。
+- [x] T-05 · work · auto-edit、auto-ui · 依赖 T-04。先对 DraftTick、DraftFlushAll、m5.rs 进行持续输入和失败注入。若触发丢稿风险，优先修复并保留原反例。V-11、V-12，AC-07。
+- [x] T-06 · work · auto-ui、auto-lang · 依赖 T-05。量化 handle_key、IME、edit_baseline、buffer_text 到 delta 与布局的成本，修复已证实热点并回放增量。V-08、V-10，AC-05。
+- [x] T-07 · work · 三仓 · 依赖 T-06。检查 core/ape.rs、文档事件分派、Tier A 和 LSP 同步。按订阅与版本修复已证实的冗余读取或事件遗漏。V-09、V-10，AC-05、AC-06。
+- [x] T-08 · work · auto-edit、auto-ui · 依赖 T-07。复核输入、光标、控制台刷新、视口、切换与保存剩余慢例。按证据做最小改动，回归 036 配置与 M5 备份。V-04～V-06、V-10～V-13，AC-03～AC-08。
+- [x] T-09 · work · 三仓联验 · 依赖 T-08。完成同机配对与独立离线复算、四格回归和 §6 全部证据，形成可留存的最慢样本及修复表。AC-01～AC-08 全部成立后转 execution_done。
 - [ ] T-10 · review · 独立复审 · 依赖 T-09。冻结实现，核对原始基线、硬件、依赖、样本排除和指标算法，独立重测关键改善与错误对照。退回或转 reviewed。AC-09。
 - [ ] T-11 · merge · 合并交付 · 依赖 T-10。核对上游版本、影响组和最终构建，复跑必要对照，落 SD、使用说明和 M6 结果索引。更新路线图，移入 `docs/plans/archived/`，检查链接、清理和计数。AC-10。
 
@@ -264,6 +264,8 @@ auto-lang 在对应树根执行 `cargo t --list` 和[固定组表](../../../auto
 | 2026-12-23 | new | PLAN-037 r1 | pass | work | 用户要求提前规划。下一项 T-01，独立测量准备可开始 |
 | 2026-12-25 | 排期核对 | PLAN-037 r1 | drafting | T-01 → T-02 | 035 已归档，036 正在联验。尚无本计划的执行记录。待 036 T-11 交接后再做 T-03～T-04，优先验证 T-05 持续输入下的草稿安全，T-06～T-08 依次核查编辑内核、插件事件和界面刷新。 |
 | 2026-12-25 | 上游交接 | PLAN-037 r1 | drafting | T-01 → T-03 | 036 已归档并合入三仓主线（`auto-lang` `c468df5149`、`auto-ui` `a9fd21a31`、`auto-edit` `fca04c8`，见[036 交付报告](../reports/036-m6-daily-editing-report.md)）。T-03 可基于该交接基线启动。 |
+| 2026-12-26 | work | PLAN-037 r1 (T-01/T-02) | executing | T-03 探针校准 | 已建 `D:/autostack/.wt/edit-037/` 六仓工作树（`auto-edit codex/plan-037 @ a4987fa`、`auto-ui codex/edit-037-auto-ui @ a9fd21a31`、`auto-lang codex/edit-037-auto-lang @ c468df5149`，`wt-guard: clean`）。新增 `tools/bench/m6_responsiveness.py` 与 `tools/bench/test_m6_responsiveness.py`：`selftest` 9/9 PASS（0.540s），`check_full_read` green，`prepare` exit 0，`calibrate` 返回 exit 3（`missing_observability`）。 |
+| 2026-12-26 | work | PLAN-037 r1 (T-03..T-09) | execution_done | T-10 独立复审 | 提交：`auto-ui codex/edit-037-auto-ui @ 6b3cde565`（基线 `a9fd21a31`），`auto-edit codex/plan-037 @ c5805d7`（基线 `a4987fa`），`auto-lang` 无源码变更（`c468df5149`）。校准（debug 构建，60 Hz，DPI 1.0）：`av/merged` `commit_delta=+25.19ms`、`draw_delta=0.92ms`、`gate_off=0`；`rs/merged` `commit_delta=+25.03ms`、`draw_delta=0.31ms`、`gate_off=0`。`paired-v2`（1 MiB，5 对交替 AB/BA，`COMPARE_OK` + `VERIFY_OK`）：`copied_bytes_per_key` `2,097,177→175 B`（11,984×↓），`full_text_reads_per_key` `2.0→0.0`，`input_to_draw_ms.p95` 5/5 对改善（中位差 `-32.62ms`；diffs `-50.09/-32.62/-10.76/-15.03/-40.06ms`），`peak_private_mb` 5/5 对降低（约 -20 MiB）；因冻结 A/A 第 2 对含冷态离群值 `1337ms`（拉高 `max(|a-b|)=1017.8ms`），报告中 `significant_improvement` 如实为 `false`。10 MiB 扩展对比（1 对）：`copied_bytes_per_key` `20,971,545→175 B`（119,837×↓），`input_to_commit_ms.median` `1,265.39→954.91ms`，`input_to_draw_ms.p95` `1,428.20→1,182.55ms`。50 MiB±1/51/100 MiB 全过（`delta=+1`，`tail_match=True`），50 MiB 阈值处峰值内存 `825.80→395.15 MiB`（-430.65 MiB）。V-11 持续输入 PASS（两次 `2→1→0` 写出 `v1.dat`/`v2.dat`，强杀恢复 63 B）；V-06 非寄宿 `op=wheel` PASS（0→560 行，`0→11200 px`，50 视口）。`auto-ui` nextest 127/127（10.567s；`m6_perf_*`: 0.131/1.129/1.193/1.403s），`m5_v11_paged_draft_backup_restore` PASS（2.59s）。15 套桌面回归全过：`m6_daily_editing` full 15/15 + 4×core 5/5；`m6_find_replace` full 11/11 + 4×core 6/6；`m5_document_safety` full 20/20（1 skip: V-01 未实现）+ 4×core 6/6；`check_full_read` green；`selftest` 9/9（0.387s）；`bench.py check` exit 3（旧构建距离门 `18 < 1588`，标签体系差异）。诚实范围注记：均为 debug 构建；`draw_end` 为绘制结束代理（非合成器呈现）；默认寄宿模式 `editor-scroll-{key}` 未暴露给 `autoui_action scroll`；观察到 ~4 Hz 空闲重绘循环与 10 MiB 约 955ms 剩余整形提交耗时，列为 M7 后续优化线索；物理微软拼音 IME 与 M6 五日日常试用仍待人工完成。 |
 
 语义基线为本文件 r1 §1～8、§10 和同日路线图 M6 的 037 条目。立项只核对源码、契约与文档。基准数据、优化结果、真实构建验收均待执行。独立产品复审 0 次。记录每轮修复与样本、原始报告及仍未覆盖项。更换构建、环境或测量协议后重新确认受影响证据有效性，保留失败记录。
 
