@@ -226,6 +226,7 @@ store EditorStore {
         var fprobe_begin i64 = 0
         var fprobe_present i64 = 0
         var fprobe_n int = 0
+        var bench_frame_enabled bool = false
         var console_open bool = false
         var console str = ""
         // PLAN-016 T-08：桌面 open_with 接收臂——宿主执行臂 write_state
@@ -765,12 +766,13 @@ store EditorStore {
             }
             // PLAN-022 T-03: 帧探针 boot 臂（首帧段早采样——首个 update
             // 入口即 frame_bench 首触，present 值=首触→当时最近 present）。
-            if env_str("AUTO_BENCH").wait == "1" {
-                if env_str("AUTO_FRAME_BENCH").wait == "1" {
-                    .fprobe_begin = frame.begin_ms()
-                    .fprobe_present = frame.present_ms()
-                    .fprobe_n = .fprobe_n + 1
-                }
+            // PLAN-037 T-08: cache dual-gate flag once at startup so hot
+            // keystroke/cursor handlers never call env_str per event.
+            .bench_frame_enabled = (env_str("AUTO_BENCH").wait == "1") && (env_str("AUTO_FRAME_BENCH").wait == "1")
+            if .bench_frame_enabled {
+                .fprobe_begin = frame.begin_ms()
+                .fprobe_present = frame.present_ms()
+                .fprobe_n = .fprobe_n + 1
             }
             .session_restoring = true
             .session_quarantine = false
@@ -1361,17 +1363,19 @@ store EditorStore {
             if ready_edit {
                 .tabs[i].dirty = true
                 .tabs[i].draft_pending = true
+                // PLAN-037 T-05: arm countdown only on clean->dirty transition
+                // so continuous typing cannot starve DraftFlushAll().
+                if !.draft_dirty_any {
+                    .draft_tick = 2
+                }
                 .draft_dirty_any = true
-                .draft_tick = 2
             }
             // PLAN-022 T-03: 帧探针 type 臂——键入帧 begin/上帧 present
             // 快照（latency=相邻样本 present−begin 差分，bench 侧协议）。
-            if env_str("AUTO_BENCH").wait == "1" {
-                if env_str("AUTO_FRAME_BENCH").wait == "1" {
-                    .fprobe_begin = frame.begin_ms()
-                    .fprobe_present = frame.present_ms()
-                    .fprobe_n = .fprobe_n + 1
-                }
+            if .bench_frame_enabled {
+                .fprobe_begin = frame.begin_ms()
+                .fprobe_present = frame.present_ms()
+                .fprobe_n = .fprobe_n + 1
             }
             // PLAN-017 T-03: 净形 live 预览标记（键入主源——Tick 单拍
             // 合并消费）。
@@ -1382,12 +1386,10 @@ store EditorStore {
         .CursorMoved(i) -> {
             // PLAN-022 T-03: 帧探针 scroll 臂——滚动/光标驱动帧采样
             // （fps=窗口内 distinct present 计数协议，bench 侧）。
-            if env_str("AUTO_BENCH").wait == "1" {
-                if env_str("AUTO_FRAME_BENCH").wait == "1" {
-                    .fprobe_begin = frame.begin_ms()
-                    .fprobe_present = frame.present_ms()
-                    .fprobe_n = .fprobe_n + 1
-                }
+            if .bench_frame_enabled {
+                .fprobe_begin = frame.begin_ms()
+                .fprobe_present = frame.present_ms()
+                .fprobe_n = .fprobe_n + 1
             }
             if i >= 0 && i < .tabs.len() {
                 store.SyncCursor(.tabs[i].key)
@@ -1421,6 +1423,9 @@ store EditorStore {
                 j = j + 1
             }
             .draft_dirty_any = any
+            if any {
+                .draft_tick = 2
+            }
         }
         .DraftBackupAt(i) -> {
             if i >= 0 && i < .tabs.len() && .tabs[i].kind == "file" && .tabs[i].state == "ready" && .tabs[i].dirty {
@@ -1883,8 +1888,10 @@ store EditorStore {
                         if ok {
                             .tabs[.tab].dirty = true
                             .tabs[.tab].draft_pending = true
+                            if !.draft_dirty_any {
+                                .draft_tick = 2
+                            }
                             .draft_dirty_any = true
-                            .draft_tick = 2
                             .clip_hint = ""
                             store.DiffBufLiveMark(.tab)
                             store.SyncCursor(.active_key)
@@ -1926,8 +1933,10 @@ store EditorStore {
                     if ok {
                         .tabs[.tab].dirty = true
                         .tabs[.tab].draft_pending = true
+                        if !.draft_dirty_any {
+                            .draft_tick = 2
+                        }
                         .draft_dirty_any = true
-                        .draft_tick = 2
                         .clip_hint = ""
                         store.DiffBufLiveMark(.tab)
                         store.SyncCursor(.active_key)
@@ -2329,8 +2338,10 @@ store EditorStore {
                         .tabs[.tab].eol = target
                         .tabs[.tab].dirty = true
                         .tabs[.tab].draft_pending = true
+                        if !.draft_dirty_any {
+                            .draft_tick = 2
+                        }
                         .draft_dirty_any = true
-                        .draft_tick = 2
                         store.SyncByteMeta()
                         // PLAN-017 T-03: live 预览标记（全文重写面同源）。
                         store.DiffBufLiveMark(.tab)
@@ -2465,8 +2476,10 @@ store EditorStore {
                         code_editor_delta(tkey)
                         .tabs[t_idx].dirty = true
                         .tabs[t_idx].draft_pending = true
+                        if !.draft_dirty_any {
+                            .draft_tick = 2
+                        }
                         .draft_dirty_any = true
-                        .draft_tick = 2
                         store.DiffBufLiveMark(t_idx)
                         if .tab == t_idx {
                             store.ApeDocDidChange()
@@ -5489,8 +5502,10 @@ store EditorStore {
                         .tabs[i].dirty = still_dirty
                         if still_dirty {
                             .tabs[i].draft_pending = true
+                            if !.draft_dirty_any {
+                                .draft_tick = 2
+                            }
                             .draft_dirty_any = true
-                            .draft_tick = 2
                         } else {
                             .tabs[i].draft_pending = false
                             store.DraftDiscardUpto(i, written_rev)
@@ -6456,8 +6471,10 @@ store EditorStore {
                                 if ast == "ok" {
                                     .tabs[.tab].dirty = true
                                     .tabs[.tab].draft_pending = true
+                                    if !.draft_dirty_any {
+                                        .draft_tick = 2
+                                    }
                                     .draft_dirty_any = true
-                                    .draft_tick = 2
                                     store.SyncCursor(key)
                                     store.DiffBufLiveMark(.tab)
                                     store.ApeDocDidChange()
