@@ -1220,17 +1220,27 @@ class Harness:
             ad = self.work / "ad-f05"
             with self.launch(ad) as app:
                 st0 = app.state(["tab_count", "tab", "title_active"])
-                # 1) Open toolbar path
-                opened = app.press("打开…", timeout=10)
-                con_pre = app.console()
-                # UI events land after several seconds on the checked AV
-                # desktop; wait for the dialog state rather than 15s.
-                try:
-                    self.wait_state(app, "file_dialog_open", lambda v: v is True, timeout=30)
-                except Exception:
-                    pass
-                time.sleep(0.8)
-                dialog_visible = self.wait_dialog_text(app, "选择要打开的文件", timeout=10)
+                # 1) Open toolbar path (retry the press until the real FileDialog
+                # session is visible; first event after startup/render can be
+                # dropped by the frame race, matching step 3 below).
+                opened = False
+                dialog_visible = False
+                deadline_open = time.monotonic() + 30
+                while time.monotonic() < deadline_open:
+                    if app.press("打开…", timeout=10):
+                        opened = True
+                    inner_open = time.monotonic() + 6
+                    while time.monotonic() < inner_open:
+                        try:
+                            if app.state(["file_dialog_open"]).get("file_dialog_open") is True:
+                                dialog_visible = self.wait_dialog_text(app, "选择要打开的文件", timeout=10)
+                                if dialog_visible:
+                                    break
+                        except Exception:
+                            pass
+                        time.sleep(0.3)
+                    if dialog_visible:
+                        break
                 con_open = app.console()
                 # dismiss dialog if visible (Cancel/关闭)
                 if dialog_visible:
