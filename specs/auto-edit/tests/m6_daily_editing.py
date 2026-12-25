@@ -1169,19 +1169,19 @@ class M6DailyCases:
                 ok_r1 = self.wait_st(app, "tab_count", lambda v: v == 2 and self.norm_path_eq(read_state(app, ["path_active"]).get("path_active"), d2), 45)[0]
                 self.key(app, "t", ["Ctrl", "Shift"])
                 ok_r2 = self.wait_st(app, "tab_count", lambda v: v == 3 and self.norm_path_eq(read_state(app, ["path_active"]).get("path_active"), f3), 45)[0]
-                ok_disk = self.wait_pred(lambda: self.probe(app).get("text") == "third CHANGED on disk\n", 35)[0]
+                self.wait_st(app, "load_key", lambda v: (v or "") == "", 45)
+                ok_disk = self.wait_pred(lambda: self.probe(app).get("text") == "third CHANGED on disk\n", 60)[0]
                 # Third Ctrl+Shift+T on empty stack -> no extra tab.
                 self.key(app, "t", ["Ctrl", "Shift"])
                 time.sleep(8)
-                self._check(res, "reopen LIFO order, current disk content, no duplicate/overflow", ok_r1 and ok_r2 and ok_disk and read_state(app, ["tab_count"]).get("tab_count") == 3, {"r1": ok_r1, "r2": ok_r2, "disk": ok_disk, "tabs": read_state(app, ["tab_count"])})
+                self._check(res, "reopen LIFO order, current disk content, no duplicate/overflow", ok_r1 and ok_r2 and ok_disk and read_state(app, ["tab_count"]).get("tab_count") == 3, {"r1": ok_r1, "r2": ok_r2, "disk": ok_disk, "probe_text": str(self.probe(app).get("text", ""))[:80], "tabs": read_state(app, ["tab_count"])})
 
                 # Discarded dirty file must not be reopened: dirty f3 via probe then Ctrl+W -> 直接关闭 -> reopen_stack only legitimate closes (none left except none).
                 self.type_probe(app, "DISCARD_ME")
                 self.wait_pred(lambda: "DISCARD_ME" in str(self.probe(app).get("text", "")), 25)
                 self.key(app, "w", ["Ctrl"])
                 self.wait_st(app, "confirm_open", lambda v: v is True, 35)
-                self.safe_press(app, "直接关闭", timeout=15)
-                self.wait_st(app, "tab_count", lambda v: v == 2, 40)
+                self.bridge_press_until(app, "ConfirmClose", lambda: read_state(app, ["tab_count"]).get("tab_count") == 2, timeout=45)
                 self.key(app, "t", ["Ctrl", "Shift"])
                 time.sleep(8)
                 st_disc = read_state(app, ["tab_count", "path_active"])

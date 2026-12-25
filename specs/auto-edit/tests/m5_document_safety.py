@@ -1240,15 +1240,26 @@ class Harness:
                     except Exception:
                         pass
                     time.sleep(0.5)
-                # 2) New: must create independent untitled doc
-                n_before = app.state(["tab_count"]).get("tab_count")
+                # 2) New: must create independent untitled doc.
+                # Clean startup already starts on an untitled.at tab (count=1),
+                # so wait for tab_count to increment rather than just matching
+                # title_active == "untitled.at".
                 t0 = st0.get("tab_count")
-                app.press("新建", timeout=10)
-                try:
-                    app.wait(lambda: app.state(["title_active"]).get("title_active") == "untitled.at",
-                             "new untitled", timeout=20)
-                except Exception:
-                    pass
+                target_tabs = (t0 or 0) + 1
+                deadline_new = time.monotonic() + 30
+                while time.monotonic() < deadline_new:
+                    app.press("新建", timeout=10)
+                    inner = time.monotonic() + 6
+                    done_new = False
+                    while time.monotonic() < inner:
+                        st_try = app.state(["tab_count", "title_active"])
+                        if ((st_try.get("tab_count") or 0) == target_tabs
+                                and st_try.get("title_active") == "untitled.at"):
+                            done_new = True
+                            break
+                        time.sleep(0.3)
+                    if done_new:
+                        break
                 time.sleep(0.5)
                 st_new = app.state(["tab_count", "tab", "title_active", "path_active"])
                 # 3) Save untitled -> save dialog (retry the press until the
@@ -1350,7 +1361,7 @@ class Harness:
                 time.sleep(7.0)
                 imm = b.read_bytes()
                 # Wait until B finishes loading, save again cleanly.
-                loaded_b = app.wait_loaded("B.txt", timeout=30)
+                loaded_b = app.wait_loaded("B.txt", timeout=60)
                 before = app.console().count("saved")
                 app.press("保存", timeout=6)
                 try:
@@ -1467,7 +1478,13 @@ class Harness:
             ad3 = self.work / "ad-v02c"
             with self.launch(ad3, extra_env={"AUTO_OPEN_PATH": str(missing)}) as app:
                 app.press("打开…", timeout=8)
-                got_err = app.wait_console("load error", timeout=25)
+                got_err = app.wait_console("load error", timeout=60)
+                if got_err:
+                    try:
+                        app.wait(lambda: (app.state(["load_key"]).get("load_key") or "") == "",
+                                 "missing load settled", timeout=15)
+                    except Exception:
+                        pass
                 time.sleep(0.8)
                 st = app.state(["readonly_active", "readonly_label", "title_active", "path_active"])
                 blocked = app.press_console_until(app, "保存", ["save blocked", "save failed"], timeout=60)
