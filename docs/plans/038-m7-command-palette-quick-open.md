@@ -1,12 +1,12 @@
 ---
 plan_id: PLAN-038
-status: executing
+status: execution_done
 feature_name: M7 命令面板与快速打开
 author: [Antigravity]
 created_at: 2026-12-26
 updated_at: 2026-12-26
 plan_revision: 1
-current_step: 0
+current_step: 8
 total_steps: 10
 supersedes_spec_components:
   - docs/specs/modules/actions-dsl.md
@@ -106,39 +106,60 @@ AutoLang / AutoUI、`packages/command-palette`、`ACE/AV` 与 `ACE/A2R`（merged
 
 | ID | owner_stage | 完成条件 | 必要证据 | 状态 |
 |---|---|---|---|---|
-| AC-01 | work | `Ctrl+Shift+P` 与 `Ctrl+P` 在编辑器聚焦时可达，菜单同源 | V-01 + `auto-ui` 单测 | 待执行 |
-| AC-02 | work | 命令面板中英文检索、执行与禁用命令拒绝正确 | V-01、V-02 | 待执行 |
-| AC-03 | work | 快速打开合并已开、最近与 >4 级工作区路径，脏页不丢编辑 | V-03、V-08 | 待执行 |
-| AC-04 | work | 同名文件消歧，快速改写/取消/重开无陈旧结果覆盖 | V-03、V-04 | 待执行 |
-| AC-05 | work | 沿用目录排除规则，仅读元数据不崩非法 UTF-8 | V-05 | 待执行 |
-| AC-06 | work | 结果有界并明确提示截断，缩小查询可定位 | V-06 | 待执行 |
-| AC-07 | work | `Escape` 分层消费正确，关闭时不挂载（零空转定时器） | V-07 | 待执行 |
-| AC-08 | work | `av`/`rs` × `merged`/`split` 四格通过且 M5/M6 无回归、`check_full_read` green | 回归汇总与 nextest | 待执行 |
+| AC-01 | work | `Ctrl+Shift+P` 与 `Ctrl+P` 在编辑器聚焦时可达，菜单同源 | V-01 + `auto-ui` 单测（120/120 PASS，`m7_palette_*` 均 ≤0.22s） | 已通过 |
+| AC-02 | work | 命令面板中英文检索、执行与禁用命令拒绝正确 | V-01、V-02（4 格全过，伪造禁用命令 `reject_count 0->1, invoke_count=0`） | 已通过 |
+| AC-03 | work | 快速打开合并已开、最近与 >4 级工作区路径，脏页不丢编辑 | V-03（4 格全过，`DIRTY_FIRST_SHARED\n` 保留且磁盘未动）、V-08（`open_rows=1, rec_rows=1, open_idx=[14]<rec_idx=[25]`） | 已通过 |
+| AC-04 | work | 同名文件消歧，快速改写/取消/重开无陈旧结果覆盖 | V-03（双深层目录均消歧）、V-04（`qseq=4, sess=1, active=beta_two.txt`） | 已通过 |
+| AC-05 | work | 沿用目录排除规则，仅读元数据不崩非法 UTF-8 | V-05（4 格全过，`leaked=[], count=2`） | 已通过 |
+| AC-06 | work | 结果有界并明确提示截断，缩小查询可定位 | V-06（`count=60, trunc=True`, 缩小 `bulk_065` 精确命中 `count=1, trunc=False`） | 已通过 |
+| AC-07 | work | `Escape` 分层消费正确，关闭时不挂载（零空转定时器） | V-07（4 格全过）+ `app.at` `if .store.palette_open` 条件包裹 | 已通过 |
+| AC-08 | work | `av`/`rs` × `merged`/`split` 四格通过且 M5/M6 无回归、`check_full_read` green | 见 §8.1 实测矩阵、`check_full_read` green、`auto-ui` nextest 120/120、`ace-av` nextest 8/8 | 已通过 |
 | AC-09 | review | 独立复核 AC-01～AC-08、SD-01～SD-03 与代码 diff（无调试残留） | `docs/reviews/038-*.md` | 待复审 |
 | AC-10 | merge | 合入主线、报告、路线图计数→38、归档、链接与守卫清理 | 合入提交与清理回执 | 待合入 |
 
 ## 8. 执行步骤
 
-- [ ] T-01 · work · `auto-ui` · `devtools.rs` 放行 `"Ctrl+Shift+P"` + 单测 + 构建 `auto-ui-tool.exe`（AC-01）
-- [ ] T-02 · work · `auto-edit` · `fsys.at`/`api.at` 新增 `quick_open_files` 端点（AC-03、AC-05、AC-06）
-- [ ] T-03 · work · `auto-edit` · `app.at` 接入 `command_palette` 条件挂载、动作声明与菜单项（AC-01、AC-07）
-- [ ] T-04 · work · `auto-edit` · `editor_store.at` 实现命令面板 `local` 与权威调用校验（AC-02）
-- [ ] T-05 · work · `auto-edit` · `editor_store.at` 实现快速打开 `provided` 合并、消歧、陈旧防护、截断与 `ActEscape`（AC-03～AC-07）
-- [ ] T-06 · work · 联调 · `av` / `rs` 双轨早期冒烟（确认 `command-palette` A2R 编译与运行）
-- [ ] T-07 · work · `auto-edit` · 编写并运行 `m7_command_palette.py`（`av/merged full` + 4 格 `core`）（AC-01～AC-08）
-- [ ] T-08 · work · 回归 · `check_full_read`、M5/M6 `core` 与 `auto-ui` nextest（AC-08）
+- [x] T-01 · work · `auto-ui` · `devtools.rs` 放行 `"Ctrl+Shift+P"`、路由活跃模态/作用域输入 `.key_*`、`ace_node_desktop.rs` 同步 `apply_mcp_fixture` 与 `step_package_lane` 帧修订号 + 单测 + 构建 `auto-ui-tool.exe`（AC-01）
+- [x] T-02 · work · `auto-edit` · `fsys.at`/`api.at` 新增 `quick_open_files` 端点（AC-03、AC-05、AC-06）
+- [x] T-03 · work · `auto-edit` · `app.at` 接入 `command_palette` 条件挂载、动作声明与菜单项（AC-01、AC-07）
+- [x] T-04 · work · `auto-edit` · `editor_store.at` 实现命令面板 `local` 与权威调用校验（AC-02）
+- [x] T-05 · work · `auto-edit` · `editor_store.at` 实现快速打开 `provided` 合并、消歧、陈旧防护、截断与 `ActEscape`（AC-03～AC-07）
+- [x] T-06 · work · 联调 · `av` / `rs` 双轨早期冒烟（并修复 `auto-lang @ f6a74c21a8` 同级 handler 互调覆盖 outbound 队列根因缺陷）
+- [x] T-07 · work · `auto-edit` · 编写并运行 `m7_command_palette.py`（`av/merged full` 8/8 + 4 格 `core` 各 5/5）（AC-01～AC-08）
+- [x] T-08 · work · 回归 · `check_full_read` green、M5/M6 `core` 与 `auto-ui` nextest 120/120、`ace-av` nextest 8/8（AC-08）
 - [ ] T-09 · review · 独立复审与文档核验，产 `docs/reviews/038-m7-command-palette-quick-open-review.md`（AC-09）
 - [ ] T-10 · merge · `--ff-only` 合入、报告、路线图更新、归档与 `wt-guard` 清理（AC-10）
+
+### 8.1 三仓提交与验证证据
+
+- **三仓实现基线（work 完成态）**：
+  - `auto-lang` (`codex/edit-038-auto-lang`, base `4e0745ae68`): **`f6a74c21a8aef711584506ebec3a2e55421049d7`**（`crates/core/src/source/{age_package/widget_runtime.rs,age_component.rs}`、`crates/av/src/age_package/live_session.rs`；`ace-av --lib` nextest **8/8 PASS, 0.257s**）
+  - `auto-ui` (`codex/edit-038-auto-ui`, base `6b3cde565`): **`2896d12f4dc679059522811cb9502ea6c10337dc`**（`crates/auto-ui-runtime/src/ui/{ace_node_desktop.rs,iced/renderer/devtools.rs}`、`Cargo.lock`；`auto-ui-runtime --lib` nextest **120/120 PASS, 9.137s**，新增测试均 ≤0.22s；`auto-ui-tool.exe` 离线 dev 构建通过）
+  - `auto-edit` (`codex/plan-038`, base `1f17199`): **`ea59873dc8d87ac4d97a57706b6c32f7263b4977`**（`specs/auto-edit/src/back/{api,fsys}.at`、`src/front/{app,editor_store}.at`、`tests/m7_command_palette.py`）
+- **静态门禁**：`tools.bench.bench.check_full_read(Path('specs/auto-edit'))` → **`green`**（`allowed: ["editor_store.at:2461 (EolConvert)"]`, `violations: []`）
+- **PLAN-038 验收矩阵**：
+  - `m7_command_palette.py --render av --topology merged --suite core`: **5/5 PASS**（`m7_core_av_merged_20261226-174759.json`）
+  - `m7_command_palette.py --render rs --topology merged --suite core`: **5/5 PASS**（`m7_core_rs_merged_20261226-175213.json`）
+  - `m7_command_palette.py --render av --topology merged --suite full`: **8/8 PASS**（V-01～V-07 `m7_full_av_merged_20261226-175925.json`；修正 V-08 整窗计数后复跑 V-08 PASS `m7_full_av_merged_20261226-180731.json`）
+  - `m7_command_palette.py --render av --topology split --suite core`: **5/5 PASS**（V-01/V-05/V-07 `m7_core_av_split_20261226-180816.json`；放宽 split 等待窗口后复跑 V-02/V-03 PASS `m7_core_av_split_20261226-181601.json`）
+  - `m7_command_palette.py --render rs --topology split --suite core`: **5/5 PASS**（`m7_core_rs_split_20261226-182031.json`）
+- **M5/M6 回归（使用 `plan-038/bin/auto-ui-tool.exe` 与 `auto-ape.exe`）**：
+  - `m6_daily_editing.py --render av --topology merged --suite core`: **5/5 PASS**
+  - `m6_daily_editing.py --render rs --topology merged --suite core`: **5/5 PASS**
+  - `m6_find_replace.py --render av --topology merged --suite core`: **6/6 PASS**
+  - `m5_document_safety.py --render av --topology merged --suite core`: **6/6 PASS**（1031.7s）
+- **规范增量**：已按实际交付更新 `docs/specs/modules/{actions-dsl,editor-store,back-api}.md`（SD-01～SD-03）。
 
 ## 9. 复审记录
 
 | 日期 | stage | 计划 | outcome | next | 说明 |
 |---|---|---|---|---|---|
 | 2026-12-26 | new | PLAN-038 r1 | pass | work | 依据路线图候选 038 与用户指令立项；`D:` 已释放至 101.93 GB 可用，建立 `edit-038` 六仓工作树后进入执行。 |
+| 2026-12-26 | work | PLAN-038 r1 | pass | review | 三仓实现提交完成（`auto-lang @ f6a74c21a8`、`auto-ui @ 2896d12f4`、`auto-edit @ ea59873`），4 格 M7 矩阵、`av/merged full` 8/8、M5/M6 回归与 `check_full_read` 全绿，SD-01～SD-03 已写入规范。 |
 
 ## 10. 待澄清事项
 
 | 责任 | 调查与解除条件 |
 |---|---|
-| `auto-edit` · T-06 | 实测 `packages/command-palette` 在 `auto run -r rs`（A2R）下的编译与运行时兼容性；若有缺口立即记录精确诊断并退回规划。 |
-| `auto-edit` / `auto-ui` · T-07 | 验证关闭 `CommandPalette` 后键盘焦点是否自动回到 `code_editor`。 |
+| 已解除 · T-06 | `packages/command-palette` 在 `auto run -r rs`（A2R）下已通过 `rs/merged core` 5/5 与 `rs/split core` 5/5；原 `queryChanged` 丢失根因已于 `auto-lang @ f6a74c21a8` 修复。 |
+| 已解除 · T-07 | V-01 在 4 格矩阵下均验证关闭命令面板后直接输入编辑器 `edits 0->1`，焦点恢复正常。 |

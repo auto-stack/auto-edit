@@ -484,3 +484,15 @@ JSON 与 Python 本地包使用 `treesitter_query` 载荷绑定宿主内置 `jso
   与 `CursorMoved` 路径的逐键 `env_str` 查询。
 - **探针关闭约束**：关闭 `AUTO_FRAME_BENCH` 时不采集事件、不保留测量正文、
   不改变撤销、IME、查找、Diff 或分页全局坐标语义。
+
+## 命令面板与快速打开状态契约（PLAN-038 / M7，SD-02）
+
+> 来源：PLAN-038（`auto-lang @ f6a74c21a8`、`auto-ui @ 2896d12f4`、
+> `auto-edit @ ea59873`）。验收：`specs/auto-edit/tests/m7_command_palette.py`
+> （`av/rs × merged/split` 四格 core 全过，`av/merged full` 8/8 通过）。
+
+- **条件挂载**：单个 `CommandPalette` 实例（复用 `auto-ui/packages/command-palette`）由 `if .store.palette_open` 条件包裹，关闭时不挂载，避免 50 ms 子定时器常驻空转。
+- **命令模式（`filterMode: "local"`）**：动态构建 36 条编辑器命令（含中英文 `keywords`、快捷键提示与实时 `disabled` 状态）。`PaletteInvoke` 严格校验 `palette_open`、`instanceToken`、`session`、`querySeq`、`query` 与 `baseRevision`，并在执行前权威重算命令权限（`has_tab`/`can_multi`/`can_edit`/`can_full_edit`/`can_reopen`/`can_diff_nav`）：不可用或过期时递增 `palette_reject_count` 并回传 `status: "rejected"`，不触发任何处理器；可用时回传 `accepted`、关闭面板并调用与菜单同源的 `store.PaletteDispatchCommand(cmd_id)`。
+- **快速打开（`filterMode: "provided"`）**：按规范化路径去重合并三组条目——已打开标签（脏页前置 `● `、`id="tab:<idx>"`）、`recents` MRU 最近文件（`id="path:<abs>"`）、以及 `GET /api/quick_open_files` 工作区结果（`id="path:<abs>"`）。同名文件在 `shortcut` 槽显示相对目录并在 `label` 追加 ` — <dir>`。
+- **陈旧结果防护与截断提示**：异步 `.wait` 返回后二次校验 `.palette_open && .palette_mode == "files" && req_session == .palette_session && req_qseq == .palette_query_seq`，防止旧会话/旧序号覆盖新列表；`truncated == true` 时在默认 `slot {}` 显示截断与扫描总数提示。
+- **运行期基础设施配合**：`auto-lang` 修复 `expand_store_call_markers` / `expand_event_store_call_markers` 在同级 handler 互调时清空并合并 callee outbound 队列（避免覆盖前序 `queryChanged` 等外部事件）；`auto-ui` `step_package_lane` 在 `replay.replayed > 0 && replay.states.is_none()` 时仍同步 `front.package_frames[instance]` 并标记 `worker_pending`，消除在途根转发导致的 `widget-event-stale`。

@@ -64,3 +64,10 @@ actions 块仍负责快捷键三源绑定。
 - **测试通道**：`AUTOUI_TEST_FIXTURES=1` 下
   `autoui_bridge_pointer op=context_menu_target&target=<动作序号>` 对指定的
   参数化 `oncontextmenu` 动作投递一次右键事件。
+
+## 命令面板与快速打开动作、全局快捷键与 Escape 优先级（PLAN-038 / M7，SD-01）
+
+- **新增动作与快捷键**：`view.command-palette` → `.PaletteOpenCommands`（`Ctrl+Shift+P`）、`file.quick-open` → `.PaletteOpenFiles`（`Ctrl+P`）。菜单栏“视图 → 命令面板…”与“文件 → 快速打开…”复用同一 `.PaletteOpenCommands` / `.PaletteOpenFiles` 处理器。
+- **全局放行**：`auto-ui` `devtools.rs::is_global_shortcut_when_captured` 补充 `"Ctrl+Shift+P"`（与已有 `"Ctrl+P"` 并列），编辑器持有键盘焦点时仍直达命令面板与快速打开。
+- **Escape 优先级**：模态确认 / `FileDialog` > `palette_open`（命令面板/快速打开）> `goto_open` > `find_open` > `diff_open`。
+- **MCP 模态键路由**：`TickWrap::drain_mcp` 支持 `__focused_button_key`、`__activate_focused_control`、`__modal_escape` 并把 `.key_*` 事件按活跃模态或作用域输入键（`Enter`/`ArrowUp`/`ArrowDown` 等）分发至 `CommandPalette` 内部 `input`。

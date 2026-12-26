@@ -204,3 +204,9 @@ PLAN-016**）
 - **单文件编辑器**：改走受检宿主操作 `code_editor_search(key, request_json)`（`auto.widget.editor.search.v1`），不再经 `back.api::regex_replace` 做整篇 VM 往返替换；返回小 JSON 封包（`count`/`index`/`wrapped`/`replaced`/`cursor_line`/`cursor_col`/`sel_len`/`status`/`code`/`message`）。
 - **旧端点兼容与局限**：`back.api::regex_replace` 原样保留其签名与 JSON 返回形状供旧消费者使用；其基于 `~~AM09REPLMARK~~` 哨兵的计数估算在正文含该字面标记时会产生偏差（单文件编辑器已摆脱此局限）。
 - **目录搜索语义**：`back.api::search_files` 与 `FifSearch` 保留逐行匹配、500 条截断、>10 MB 跳过与点击打开行为；`FifSearch` 显式构造 `(?i)`/`(?-i)` 与 `\b(?:...)\b` 以对齐大小写与整词分组语义，单文档按匹配计数而目录搜索按命中行计数。
+
+## 快速打开文件枚举端点（PLAN-038 / M7，SD-03，第 17 端点）
+
+- **`quick_open_files(path, query, limit) str`**（`GET /api/quick_open_files?path=..&query=..&limit=..`）：实现于 `fsys.quick_open_files_json`，零 `try` 块（兼容 A2R 转译）。
+- **有界与仅元数据**：`limit` 默认 `60`、上限 `200`；`scan_cap = 5000`。仅遍历路径元数据与 `fs.is_dir` 判别，沿用 `fif_skipped` 目录排除规则（`.git`/`node_modules`/`target`/`build`/`dist`/`__pycache__` 等），**严禁读文件内容**（非法 UTF-8 文件安全枚举不报错）。
+- **分桶排序与返回形**：按 ASCII 小写对文件名/相对路径分桶排序（`0` 文件名全等 / `1` 前缀 / `2` 子串 / `3` 相对路径子串 / `4` 多词匹配），返回 `{"files":[{"path","rel","name","dir","rank"}…],"count":int,"scanned":int,"truncated":bool}`；超过 `limit` 或 `scan_cap` 时置 `truncated: true`。
