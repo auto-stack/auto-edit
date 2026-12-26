@@ -1,12 +1,12 @@
 ---
 plan_id: PLAN-038
-status: reviewed
+status: archived
 feature_name: M7 命令面板与快速打开
 author: [Antigravity]
 created_at: 2026-12-26
 updated_at: 2026-12-26
 plan_revision: 1
-current_step: 9
+current_step: 10
 total_steps: 10
 supersedes_spec_components:
   - docs/specs/modules/actions-dsl.md
@@ -53,7 +53,7 @@ AutoLang / AutoUI、`packages/command-palette`、`ACE/AV` 与 `ACE/A2R`（merged
 
 ## 4. 需求分析与背景调查
 
-- **路线图来源**：[004-m5-m9-roadmap.md](../strategy/004-m5-m9-roadmap.md)「候选 038 · 命令面板与快速打开」。
+- **路线图来源**：[004-m5-m9-roadmap.md](../../strategy/004-m5-m9-roadmap.md)「候选 038 · 命令面板与快速打开」。
 - **起始基线**：`auto-edit main @ 1f17199`、`auto-ui master @ 6b3cde565`、`auto-lang master @ 4e0745ae68`（`auto-down @ c4c9e89`、`auto-parser @ 2ecf7a3`、`auto-web @ f5ea253`）。
 - **既有复用**：
   - `auto-ui/packages/command-palette` 已提供 `local` / `provided` 双模式、`queryChanged`/`invokeRequested`/`closeRequested`/`error` JSON 协议与 IME 保护。
@@ -114,8 +114,8 @@ AutoLang / AutoUI、`packages/command-palette`、`ACE/AV` 与 `ACE/A2R`（merged
 | AC-06 | work | 结果有界并明确提示截断，缩小查询可定位 | V-06（`count=60, trunc=True`, 缩小 `bulk_065` 精确命中 `count=1, trunc=False`） | 已通过 |
 | AC-07 | work | `Escape` 分层消费正确，关闭时不挂载（零空转定时器） | V-07（4 格全过）+ `app.at` `if .store.palette_open` 条件包裹 | 已通过 |
 | AC-08 | work | `av`/`rs` × `merged`/`split` 四格通过且 M5/M6 无回归、`check_full_read` green | 见 §8.1 实测矩阵、`check_full_read` green、`auto-ui` nextest 120/120、`ace-av` nextest 8/8 | 已通过 |
-| AC-09 | review | 独立复核 AC-01～AC-08、SD-01～SD-03 与代码 diff（无调试残留） | [038-m7-command-palette-quick-open-review.md](../reviews/038-m7-command-palette-quick-open-review.md) | 已通过 |
-| AC-10 | merge | 合入主线、报告、路线图计数→38、归档、链接与守卫清理 | 合入提交与清理回执 | 待合入 |
+| AC-09 | review | 独立复核 AC-01～AC-08、SD-01～SD-03 与代码 diff（无调试残留） | [038-m7-command-palette-quick-open-review.md](../../reviews/038-m7-command-palette-quick-open-review.md) | 已通过 |
+| AC-10 | merge | 合入主线、报告、路线图计数→38、归档、链接与守卫清理 | [038-m7-command-palette-quick-open-report.md](../../reports/038-m7-command-palette-quick-open-report.md)（三仓 `--ff-only` 已合入） | 已通过 |
 
 ## 8. 执行步骤
 
@@ -127,8 +127,8 @@ AutoLang / AutoUI、`packages/command-palette`、`ACE/AV` 与 `ACE/A2R`（merged
 - [x] T-06 · work · 联调 · `av` / `rs` 双轨早期冒烟（并修复 `auto-lang @ f6a74c21a8` 同级 handler 互调覆盖 outbound 队列根因缺陷）
 - [x] T-07 · work · `auto-edit` · 编写并运行 `m7_command_palette.py`（`av/merged full` 8/8 + 4 格 `core` 各 5/5）（AC-01～AC-08）
 - [x] T-08 · work · 回归 · `check_full_read` green、M5/M6 `core` 与 `auto-ui` nextest 120/120、`ace-av` nextest 8/8（AC-08）
-- [x] T-09 · review · 独立复审与文档核验，产 [038-m7-command-palette-quick-open-review.md](../reviews/038-m7-command-palette-quick-open-review.md)（AC-09）
-- [ ] T-10 · merge · `--ff-only` 合入、报告、路线图更新、归档与 `wt-guard` 清理（AC-10）
+- [x] T-09 · review · 独立复审与文档核验，产 [038-m7-command-palette-quick-open-review.md](../../reviews/038-m7-command-palette-quick-open-review.md)（AC-09）
+- [x] T-10 · merge · `--ff-only` 合入、报告、路线图更新、归档与 `wt-guard` 清理（AC-10）
 
 ### 8.1 三仓提交与验证证据
 
@@ -156,7 +156,8 @@ AutoLang / AutoUI、`packages/command-palette`、`ACE/AV` 与 `ACE/A2R`（merged
 |---|---|---|---|---|---|
 | 2026-12-26 | new | PLAN-038 r1 | pass | work | 依据路线图候选 038 与用户指令立项；`D:` 已释放至 101.93 GB 可用，建立 `edit-038` 六仓工作树后进入执行。 |
 | 2026-12-26 | work | PLAN-038 r1 | pass | review | 三仓实现提交完成（`auto-lang @ f6a74c21a8`、`auto-ui @ 2896d12f4`、`auto-edit @ ea59873`），4 格 M7 矩阵、`av/merged full` 8/8、M5/M6 回归与 `check_full_read` 全绿，SD-01～SD-03 已写入规范。 |
-| 2026-12-26 | review | PLAN-038 r1 | pass | merge | `final pass`（绑定 `auto-lang @ f6a74c21a8`、`auto-ui @ 2896d12f4`、`auto-edit @ ea59873`）；AC-01～AC-08 与 SD-01～SD-03 核验通过，零调试残留，见[复审报告](../reviews/038-m7-command-palette-quick-open-review.md)。 |
+| 2026-12-26 | review | PLAN-038 r1 | pass | merge | `final pass`（绑定 `auto-lang @ f6a74c21a8`、`auto-ui @ 2896d12f4`、`auto-edit @ ea59873`）；AC-01～AC-08 与 SD-01～SD-03 核验通过，零调试残留，见[复审报告](../../reviews/038-m7-command-palette-quick-open-review.md)。 |
+| 2026-12-26 | merge | PLAN-038 r1 | pass | archived | 三仓 `--ff-only` 合入（`auto-lang @ f6a74c21a8`、`auto-ui @ 2896d12f4`、`auto-edit @ fe76f25`），报告、路线图（归档计数→38）与归档完成，见[交付报告](../../reports/038-m7-command-palette-quick-open-report.md)。 |
 
 ## 10. 待澄清事项
 

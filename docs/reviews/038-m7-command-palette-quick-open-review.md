@@ -58,5 +58,5 @@ worktree_group: D:/autostack/.wt/edit-038
 
 ## 6. 关联文档
 
-- 计划：[038-m7-command-palette-quick-open.md](../plans/038-m7-command-palette-quick-open.md)
+- 计划：[038-m7-command-palette-quick-open.md](../plans/archived/038-m7-command-palette-quick-open.md)
 - 下一步：由 `merge` 阶段按 `auto-plan-merge` 执行三仓 `--ff-only` 合入、交付报告、路线图更新（归档计数 → 38）、归档移动、链接校验与 `wt-guard.ps1` 清理。
