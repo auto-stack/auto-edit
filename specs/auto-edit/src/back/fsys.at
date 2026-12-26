@@ -392,3 +392,285 @@ pub fn sync_delete_impl(path str, is_dir bool) bool {
         return false
     }
 }
+
+/// PLAN-038 T-02: ASCII lower/trim helpers (zero-try A2R-safe discipline).
+fn qo_trim(text str) str {
+    var start int = 0
+    var end int = text.len()
+    while start < end {
+        let ch str = text.substr(start, 1)
+        if ch != " " && ch != "\t" && ch != "\r" && ch != "\n" {
+            break
+        }
+        start = start + 1
+    }
+    while end > start {
+        let ch str = text.substr(end - 1, 1)
+        if ch != " " && ch != "\t" && ch != "\r" && ch != "\n" {
+            break
+        }
+        end = end - 1
+    }
+    return text.substr(start, end - start)
+}
+
+fn qo_ascii_lower(s str) str {
+    var out str = ""
+    var i int = 0
+    while i < s.len() {
+        let ch str = s.substr(i, 1)
+        if ch == "A" { out = out + "a" }
+        else if ch == "B" { out = out + "b" }
+        else if ch == "C" { out = out + "c" }
+        else if ch == "D" { out = out + "d" }
+        else if ch == "E" { out = out + "e" }
+        else if ch == "F" { out = out + "f" }
+        else if ch == "G" { out = out + "g" }
+        else if ch == "H" { out = out + "h" }
+        else if ch == "I" { out = out + "i" }
+        else if ch == "J" { out = out + "j" }
+        else if ch == "K" { out = out + "k" }
+        else if ch == "L" { out = out + "l" }
+        else if ch == "M" { out = out + "m" }
+        else if ch == "N" { out = out + "n" }
+        else if ch == "O" { out = out + "o" }
+        else if ch == "P" { out = out + "p" }
+        else if ch == "Q" { out = out + "q" }
+        else if ch == "R" { out = out + "r" }
+        else if ch == "S" { out = out + "s" }
+        else if ch == "T" { out = out + "t" }
+        else if ch == "U" { out = out + "u" }
+        else if ch == "V" { out = out + "v" }
+        else if ch == "W" { out = out + "w" }
+        else if ch == "X" { out = out + "x" }
+        else if ch == "Y" { out = out + "y" }
+        else if ch == "Z" { out = out + "z" }
+        else { out = out + ch }
+        i = i + 1
+    }
+    return out
+}
+
+fn qo_last_slash(s str) int {
+    var last int = -1
+    var i int = 0
+    while i < s.len() {
+        if s.substr(i, 1) == "/" {
+            last = i
+        }
+        i = i + 1
+    }
+    return last
+}
+
+/// PLAN-038 T-02: bounded metadata-only workspace path enumeration for Quick Open.
+/// Reuses fs.list_dir + fif_skipped; NEVER reads file contents.
+pub fn quick_open_files_json(path str, query str, limit int) str {
+    var maxn int = limit
+    if maxn <= 0 {
+        maxn = 60
+    }
+    if maxn > 200 {
+        maxn = 200
+    }
+    let scan_cap int = 5000
+    var q str = qo_ascii_lower(qo_trim(query))
+    var q_tokens list = []
+    var has_multi bool = false
+    if q.contains(" ") {
+        let raw_toks = q.split(" ")
+        for tk in raw_toks {
+            let tk_s str = tk
+            let trimmed str = qo_trim(tk_s)
+            if trimmed != "" {
+                q_tokens.push(trimmed)
+            }
+        }
+        if q_tokens.len() > 1 {
+            has_multi = true
+        }
+    }
+
+    var b0 list = []
+    var b1 list = []
+    var b2 list = []
+    var b3 list = []
+    var b4 list = []
+    var c0 int = 0
+    var c1 int = 0
+    var c2 int = 0
+    var c3 int = 0
+    var c4 int = 0
+    var scanned int = 0
+    var matched int = 0
+    var truncated bool = false
+
+    let files = json.to_value(fs.list_dir(path))
+    var root_norm str = path.replace("\\", "/")
+    if root_norm.len() > 1 && root_norm.substr(root_norm.len() - 1, 1) == "/" {
+        root_norm = root_norm.substr(0, root_norm.len() - 1)
+    }
+
+    for f in files {
+        if scanned >= scan_cap {
+            truncated = true
+            break
+        }
+        scanned = scanned + 1
+        var fpath str = f
+        var rel str = f.replace("\\", "/")
+        if root_norm != "" {
+            var stripped str = rel.replace(root_norm + "/", "")
+            if stripped != rel {
+                rel = stripped
+            } else {
+                if rel.replace(root_norm, "") != rel {
+                    rel = rel.replace(root_norm, "")
+                }
+            }
+        }
+        while rel.len() > 0 && rel.substr(0, 1) == "/" {
+            rel = rel.substr(1, rel.len() - 1)
+        }
+        if rel == "" {
+            continue
+        }
+        if fif_skipped(rel) {
+            continue
+        }
+        if fs.is_dir(fpath) {
+            continue
+        }
+
+        let slash int = qo_last_slash(rel)
+        var name str = rel
+        var dir str = ""
+        if slash >= 0 {
+            dir = rel.substr(0, slash)
+            name = rel.substr(slash + 1, rel.len() - slash - 1)
+        }
+        if name == "" {
+            continue
+        }
+
+        var rank int = 0
+        if q != "" {
+            let lname str = qo_ascii_lower(name)
+            let lrel str = qo_ascii_lower(rel)
+            if lname == q {
+                rank = 0
+            } else if lname.starts_with(q) {
+                rank = 1
+            } else if lname.contains(q) {
+                rank = 2
+            } else if lrel.contains(q) {
+                rank = 3
+            } else if has_multi {
+                var all_ok bool = true
+                for tk in q_tokens {
+                    let tk_s str = tk
+                    if !lrel.contains(tk_s) {
+                        all_ok = false
+                        break
+                    }
+                }
+                if all_ok {
+                    rank = 4
+                } else {
+                    rank = -1
+                }
+            } else {
+                rank = -1
+            }
+        }
+        if rank < 0 {
+            continue
+        }
+
+        matched = matched + 1
+        let rec = {path: fpath, rel: rel, name: name, dir: dir, rank: rank}
+        if rank == 0 {
+            if c0 < maxn {
+                b0.push(rec)
+                c0 = c0 + 1
+            } else {
+                truncated = true
+            }
+        } else if rank == 1 {
+            if c1 < maxn {
+                b1.push(rec)
+                c1 = c1 + 1
+            } else {
+                truncated = true
+            }
+        } else if rank == 2 {
+            if c2 < maxn {
+                b2.push(rec)
+                c2 = c2 + 1
+            } else {
+                truncated = true
+            }
+        } else if rank == 3 {
+            if c3 < maxn {
+                b3.push(rec)
+                c3 = c3 + 1
+            } else {
+                truncated = true
+            }
+        } else {
+            if c4 < maxn {
+                b4.push(rec)
+                c4 = c4 + 1
+            } else {
+                truncated = true
+            }
+        }
+    }
+
+    var out list = []
+    var out_count int = 0
+    for item in b0 {
+        if out_count < maxn {
+            out.push(item)
+            out_count = out_count + 1
+        } else {
+            truncated = true
+        }
+    }
+    for item in b1 {
+        if out_count < maxn {
+            out.push(item)
+            out_count = out_count + 1
+        } else {
+            truncated = true
+        }
+    }
+    for item in b2 {
+        if out_count < maxn {
+            out.push(item)
+            out_count = out_count + 1
+        } else {
+            truncated = true
+        }
+    }
+    for item in b3 {
+        if out_count < maxn {
+            out.push(item)
+            out_count = out_count + 1
+        } else {
+            truncated = true
+        }
+    }
+    for item in b4 {
+        if out_count < maxn {
+            out.push(item)
+            out_count = out_count + 1
+        } else {
+            truncated = true
+        }
+    }
+    if matched > maxn {
+        truncated = true
+    }
+    return json.from_value({files: out, count: out_count, scanned: scanned, truncated: truncated})
+}

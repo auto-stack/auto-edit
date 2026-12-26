@@ -32,6 +32,8 @@ widget App {
     use { package: official from "./components" }
     // PLAN-034: official asynchronous FileDialog (open / save / compare).
     use { package: file_dialog from "../../../../../auto-ui/packages/file-dialog" }
+    // PLAN-038: official modal CommandPalette (commands local mode + quick-open provided mode).
+    use { package: command_palette from "../../../../../auto-ui/packages/command-palette" }
     // PLAN-034: explicit entry timer interval (checked package timer detection
     // reads the entry component's own fields).
     model { var interval int = 800 }
@@ -71,6 +73,8 @@ widget App {
         action (id: "search.find-in-files", handler: .FifOpen,     title: "跨文件查找", shortcut: "Ctrl+Shift+F")
         action (id: "view.console",    handler: .ActConsole,    title: "切换 Console", icon: "terminal", shortcut: "Ctrl+J",
                 checked_if: ".store.console_open")
+        action (id: "view.command-palette", handler: .PaletteOpenCommands, title: "命令面板…", shortcut: "Ctrl+Shift+P")
+        action (id: "file.quick-open", handler: .PaletteOpenFiles, title: "快速打开…", shortcut: "Ctrl+P")
         // 仅声明层快捷键(验证回退层):Ctrl+D 切换 tab
         action (id: "view.switch-tab", handler: .ActSwitchTab,  title: "切换 Tab", shortcut: "Ctrl+D")
         action (id: "file.close-tab",  handler: .ActCloseActive, title: "关闭标签", shortcut: "Ctrl+W", enabled_if: ".store.tab_count > 0")
@@ -125,6 +129,7 @@ widget App {
                         menubar-content {
                             menubar-item (title: "新建", icon: "file-plus", shortcut: "Ctrl+N") { onclick: .ActNew }
                             menubar-item (title: "打开…", icon: "folder-open", shortcut: "Ctrl+O") { onclick: .ActOpen }
+                            menubar-item (title: "快速打开…", icon: "search", shortcut: "Ctrl+P") { onclick: .PaletteOpenFiles }
                             menubar-item (title: "保存", icon: "save", shortcut: "Ctrl+S", enabled: .store.tab_count > 0) { onclick: .ActSave }
                             menubar-item (title: "另存为…", icon: "save", shortcut: "Ctrl+Shift+S", enabled: .store.tab_count > 0) { onclick: .ActSaveAs }
                             menubar-item (title: "关闭标签", shortcut: "Ctrl+W") { onclick: .ActCloseActive }
@@ -169,6 +174,7 @@ widget App {
                         menubar-trigger "视图"
                         menubar-content {
                             menubar-checkbox-item (title: "切换 Console", icon: "terminal", checked: .store.console_open, shortcut: "Ctrl+J") { onclick: .ActConsole }
+                            menubar-item (title: "命令面板…", icon: "terminal", shortcut: "Ctrl+Shift+P") { onclick: .PaletteOpenCommands }
                             menubar-item (title: "切换 Tab", shortcut: "Ctrl+D") { onclick: .ActSwitchTab }
                             menubar-item (title: "下一标签", shortcut: "Ctrl+Tab") { onclick: .TabNext }
                             menubar-item (title: "上一标签", shortcut: "Ctrl+Shift+Tab") { onclick: .TabPrev }
@@ -1139,6 +1145,34 @@ widget App {
                 FileDialog (open: .store.save_dialog_open, title: .store.save_dialog_title, selectionMode: "saveFile", acceptLabel: "保存", defaultFileName: .store.save_dialog_default, defaultExtension: "", initialDirectory: .store.ws_dir, onaccepted: .SaveAccepted($event), oncancelled: .SaveCancelled, onerror: .SaveError($event)) {}
             }
 
+            // PLAN-038: conditionally mounted CommandPalette so closed state
+            // does not run its 50ms child timer.
+            if .store.palette_open {
+                CommandPalette (
+                    open: .store.palette_open,
+                    title: .store.palette_title,
+                    placeholder: .store.palette_placeholder,
+                    revision: .store.palette_revision,
+                    commands: .store.palette_items,
+                    filterMode: .store.palette_filter_mode,
+                    query: .store.palette_query,
+                    wrapNavigation: true,
+                    resultsSession: .store.palette_results_session,
+                    resultsQuerySeq: .store.palette_results_query_seq,
+                    resultsQuery: .store.palette_results_query,
+                    response: .store.palette_response,
+                    errorMessage: .store.palette_error,
+                    onqueryChanged: .PaletteQueryChanged($event),
+                    oninvokeRequested: .PaletteInvoke($event),
+                    oncloseRequested: .PaletteClose($event),
+                    onerror: .PaletteError($event)
+                ) {
+                    if .store.palette_notice != "" {
+                        text .store.palette_notice { style: "text-xs text-muted-foreground px-1" }
+                    }
+                }
+            }
+
             StatusBar()
         }
     }
@@ -1366,5 +1400,11 @@ widget App {
         .QuitDiscard -> { store.QuitDiscard() }
         .QuitSaveClose -> { store.QuitSaveClose() }
         .QuitConfirmCancel -> { store.QuitConfirmCancel() }
+        .PaletteOpenCommands -> { store.PaletteOpenCommands() }
+        .PaletteOpenFiles -> { store.PaletteOpenFiles() }
+        .PaletteQueryChanged(payload str) -> { store.PaletteQueryChanged(payload) }
+        .PaletteInvoke(payload str) -> { store.PaletteInvoke(payload) }
+        .PaletteClose(payload str) -> { store.PaletteClose(payload) }
+        .PaletteError(payload str) -> { store.PaletteError(payload) }
     }
 }
