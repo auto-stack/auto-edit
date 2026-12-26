@@ -69,6 +69,9 @@ widget App {
         action (id: "edit.find-next",     handler: .FindNext,      title: "查找下一个", shortcut: "F3")
         action (id: "edit.find-prev",     handler: .FindPrev,      title: "查找上一个", shortcut: "Shift+F3")
         action (id: "edit.goto-line",     handler: .GotoOpen,      title: "转到行…", shortcut: "Ctrl+G")
+        action (id: "edit.goto-symbol",   handler: .PaletteOpenSymbols, title: "转到符号…", shortcut: "Ctrl+Shift+O", enabled_if: ".store.tab_count > 0")
+        action (id: "nav.back",           handler: .NavBack,       title: "后退", shortcut: "Alt+ArrowLeft", enabled_if: ".store.nav_back_count > 0")
+        action (id: "nav.forward",        handler: .NavForward,    title: "前进", shortcut: "Alt+ArrowRight", enabled_if: ".store.nav_forward_count > 0")
         action (id: "edit.escape",        handler: .ActEscape,     title: "关闭浮层", shortcut: "Escape")
         action (id: "search.find-in-files", handler: .FifOpen,     title: "跨文件查找", shortcut: "Ctrl+Shift+F")
         action (id: "view.console",    handler: .ActConsole,    title: "切换 Console", icon: "terminal", shortcut: "Ctrl+J",
@@ -154,6 +157,9 @@ widget App {
                             menubar-item (title: "查找下一个", shortcut: "F3") { onclick: .FindNext }
                             menubar-item (title: "查找上一个", shortcut: "Shift+F3") { onclick: .FindPrev }
                             menubar-item (title: "转到行…", shortcut: "Ctrl+G") { onclick: .GotoOpen }
+                            menubar-item (title: "转到符号…", shortcut: "Ctrl+Shift+O", enabled: .store.tab_count > 0) { onclick: .PaletteOpenSymbols }
+                            menubar-item (title: "导航后退", shortcut: "Alt+ArrowLeft", enabled: .store.nav_back_count > 0) { onclick: .NavBack }
+                            menubar-item (title: "导航前进", shortcut: "Alt+ArrowRight", enabled: .store.nav_forward_count > 0) { onclick: .NavForward }
                             menubar-item (title: "跨文件查找", shortcut: "Ctrl+Shift+F") { onclick: .FifOpen }
                             menubar-separator
                             // PLAN-695 T-12: 行尾分组升级为 menubar-sub
@@ -1145,9 +1151,11 @@ widget App {
                 FileDialog (open: .store.save_dialog_open, title: .store.save_dialog_title, selectionMode: "saveFile", acceptLabel: "保存", defaultFileName: .store.save_dialog_default, defaultExtension: "", initialDirectory: .store.ws_dir, onaccepted: .SaveAccepted($event), oncancelled: .SaveCancelled, onerror: .SaveError($event)) {}
             }
 
-            // PLAN-038: conditionally mounted CommandPalette so closed state
-            // does not run its 50ms child timer.
-            if .store.palette_open {
+            // PLAN-038/039: conditionally mounted CommandPalette so closed state
+            // does not run its 50ms child timer. Commands mode and files/symbols
+            // navigation modes bind separate invoke handlers so lazy compilation
+            // of PaletteInvokeNav never pulls in PaletteDispatchCommand's 33 arms.
+            if .store.palette_open && .store.palette_mode == "commands" {
                 CommandPalette (
                     open: .store.palette_open,
                     title: .store.palette_title,
@@ -1164,6 +1172,31 @@ widget App {
                     errorMessage: .store.palette_error,
                     onqueryChanged: .PaletteQueryChanged($event),
                     oninvokeRequested: .PaletteInvoke($event),
+                    oncloseRequested: .PaletteClose($event),
+                    onerror: .PaletteError($event)
+                ) {
+                    if .store.palette_notice != "" {
+                        text .store.palette_notice { style: "text-xs text-muted-foreground px-1" }
+                    }
+                }
+            }
+            if .store.palette_open && .store.palette_mode != "commands" {
+                CommandPalette (
+                    open: .store.palette_open,
+                    title: .store.palette_title,
+                    placeholder: .store.palette_placeholder,
+                    revision: .store.palette_revision,
+                    commands: .store.palette_items,
+                    filterMode: .store.palette_filter_mode,
+                    query: .store.palette_query,
+                    wrapNavigation: true,
+                    resultsSession: .store.palette_results_session,
+                    resultsQuerySeq: .store.palette_results_query_seq,
+                    resultsQuery: .store.palette_results_query,
+                    response: .store.palette_response,
+                    errorMessage: .store.palette_error,
+                    onqueryChanged: .PaletteQueryChanged($event),
+                    oninvokeRequested: .PaletteInvokeNav($event),
                     oncloseRequested: .PaletteClose($event),
                     onerror: .PaletteError($event)
                 ) {
@@ -1198,6 +1231,8 @@ widget App {
             // PLAN-017 T-01: 编辑跳转装载落点轮转（RunPendingLoad 之后
             // ——装载完成与光标落点同拍收口）。
             store.DiffEditTick()
+            // PLAN-039: deferred navigation target landing after RunPendingLoad.
+            store.NavPendingTick()
             // PLAN-017 T-03: 净形 live 预览防抖消费（单拍合并）。
             store.DiffBufLiveTick()
             // PLAN-022 T-03: 帧探针采样（双门内零行为——steady 首帧段
@@ -1402,8 +1437,12 @@ widget App {
         .QuitConfirmCancel -> { store.QuitConfirmCancel() }
         .PaletteOpenCommands -> { store.PaletteOpenCommands() }
         .PaletteOpenFiles -> { store.PaletteOpenFiles() }
+        .PaletteOpenSymbols -> { store.PaletteOpenSymbols() }
+        .NavBack -> { store.NavBack() }
+        .NavForward -> { store.NavForward() }
         .PaletteQueryChanged(payload str) -> { store.PaletteQueryChanged(payload) }
         .PaletteInvoke(payload str) -> { store.PaletteInvoke(payload) }
+        .PaletteInvokeNav(payload str) -> { store.PaletteInvokeNav(payload) }
         .PaletteClose(payload str) -> { store.PaletteClose(payload) }
         .PaletteError(payload str) -> { store.PaletteError(payload) }
     }

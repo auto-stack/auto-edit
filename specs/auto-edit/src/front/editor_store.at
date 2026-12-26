@@ -187,6 +187,16 @@ fn pal_response_json(inst str, session int, seq int, cmd_id str, status str, mes
     return "{\"instanceToken\":\"" + json_escape(inst) + "\",\"session\":" + session.str() + ",\"seq\":" + seq.str() + ",\"commandId\":\"" + json_escape(cmd_id) + "\",\"status\":\"" + json_escape(status) + "\",\"message\":\"" + json_escape(message) + "\"}"
 }
 
+fn nav_cap_pack(path str, key str, doc_id int, gen int, rev int, line int, col int, byte_off int, scroll int, anchor str) str {
+    return "{\"path\":\"" + json_escape(path) + "\",\"key\":\"" + json_escape(key) + "\",\"doc_id\":" + doc_id.str() + ",\"gen\":" + gen.str() + ",\"rev\":" + rev.str() + ",\"line\":" + line.str() + ",\"col\":" + col.str() + ",\"byte_offset\":" + byte_off.str() + ",\"scroll_line\":" + scroll.str() + ",\"anchor_text\":\"" + json_escape(anchor) + "\"}"
+}
+
+fn nav_req_pack(kind str, path str, line int, col int, scroll int, rev int, req_reloc bool, anchor str, sym str, use_line bool) str {
+    let rr str = if req_reloc { "true" } else { "false" }
+    let ul str = if use_line { "true" } else { "false" }
+    return "{\"kind\":\"" + json_escape(kind) + "\",\"path\":\"" + json_escape(path) + "\",\"line\":" + line.str() + ",\"col\":" + col.str() + ",\"scroll_line\":" + scroll.str() + ",\"rev\":" + rev.str() + ",\"req_reloc\":" + rr + ",\"anchor\":\"" + json_escape(anchor) + "\",\"symbol\":\"" + json_escape(sym) + "\",\"use_line\":" + ul + "}"
+}
+
 
 // PLAN-003 T-02: 数据面改道 back.api(013/015 裸函数直调形态)——vm merged
 // = 进程内 CALL;vm split / vue = HTTP。fs.*/File.* 内建自此退出 front
@@ -486,6 +496,27 @@ store EditorStore {
         var palette_open_seq int = 0
         var palette_count int = 0
         var palette_scanned int = 0
+        // PLAN-039: current-file symbols palette & unified navigation history.
+        var palette_symbols list = []
+        var palette_symbols_count int = 0
+        var palette_symbols_source str = "none"
+        var palette_symbols_rev int = 0
+        var nav_back list = []
+        var nav_forward list = []
+        var nav_back_count int = 0
+        var nav_forward_count int = 0
+        var nav_last_status str = ""
+        var nav_last_reason str = ""
+        var nav_last_relocated bool = false
+        var nav_last_unfolded bool = false
+        var nav_last_scroll_line int = 0
+        var nav_cap_json str = ""
+        var nav_req_json str = ""
+        var nav_pending_active bool = false
+        var nav_pending_key str = ""
+        var nav_pending_json str = ""
+        var nav_queued bool = false
+        var nav_queued_action str = ""
         // PLAN-011 T-02: diff 视图状态面（SD-01 契约）。diff_open=根视图
         // 全幅态开关（tabs 编辑区条件替换，tab 集零扰动）；diff_rows=
         // 渲染就绪显示行（d_lo/d_ro=字符串行号，缺席侧 ""——视图零条件
@@ -872,8 +903,11 @@ store EditorStore {
         // PLAN-038: CommandPalette & Quick Open handlers.
         PaletteOpenCommands, PaletteOpenFiles, PaletteBuildCommands,
         PaletteRefreshFiles(int, int, str), PaletteQueryChanged(str),
-        PaletteInvoke(str), PaletteClose(str), PaletteDismissLocal,
+        PaletteInvoke(str), PaletteInvokeNav(str), PaletteClose(str), PaletteDismissLocal,
         PaletteError(str), PaletteDispatchCommand(str),
+        // PLAN-039: Current-file symbols & unified navigation history.
+        PaletteOpenSymbols, NavCaptureCurrent, NavCommitHistory(str),
+        NavExecuteJump, NavPendingTick, NavBack, NavForward,
     }
 
     on {
@@ -1310,12 +1344,9 @@ store EditorStore {
 
         .OutlineJump -> {
             var line int = .outline_jump_line
-            if .tab >= 0 && .tab < .tabs.len() && .tabs[.tab].loaded {
-                code_editor_set_cursor(.tabs[.tab].key, line, 0)
-                .tabs[.tab].cline = line + 1
-                .tabs[.tab].ccol = 1
-                .line = line + 1
-                .col = 1
+            if .tab >= 0 && .tab < .tabs.len() && .tabs[.tab].loaded && .tabs[.tab].kind == "file" {
+                .nav_req_json = nav_req_pack("jump", .tabs[.tab].path, line + 1, 1, -1, 0, false, "", "", true)
+                store.NavExecuteJump()
             }
         }
 
@@ -2804,6 +2835,7 @@ store EditorStore {
         }
         .GotoConfirm -> {
             if .tab_count > 0 && .tab >= 0 && .tab < .tab_count && .tabs[.tab].kind == "file" {
+                store.NavCaptureCurrent()
                 let key str = .tabs[.tab].key
                 let doc_id int = .tabs[.tab].doc_id
                 let gen int = .tabs[.tab].gen
@@ -2814,14 +2846,33 @@ store EditorStore {
                 let v = json.to_value(raw)
                 let st str = v.status ?? ""
                 if st == "ok" {
-                    .line = v.cursor_line ?? .line
-                    .col = v.cursor_col ?? .col
+                    let nl int = v.cursor_line ?? .line
+                    let nc int = v.cursor_col ?? .col
+                    var moved bool = true
+                    if .nav_cap_json != "" {
+                        let cv = json.to_value(.nav_cap_json)
+                        let cl int = cv.line ?? 0
+                        let cc int = cv.col ?? 0
+                        moved = nl != cl || nc != cc
+                    }
+                    .line = nl
+                    .col = nc
                     .sel = v.sel_len ?? 0
                     .tabs[.tab].cline = .line
                     .tabs[.tab].ccol = .col
+                    .nav_last_scroll_line = v.scroll_line ?? 0
+                    .nav_last_status = "ok"
+                    .nav_last_reason = ""
+                    .nav_last_relocated = false
+                    .nav_last_unfolded = false
+                    if moved {
+                        store.NavCommitHistory("jump")
+                    }
                     .goto_open = false
                     .goto_error = ""
                 } else {
+                    .nav_last_status = "rejected"
+                    .nav_last_reason = v.code ?? "invalid_target"
                     .goto_error = v.message ?? "跳转失败"
                 }
             }
@@ -2908,20 +2959,12 @@ store EditorStore {
                 if i < .fif_count {
                     let row = .fif_results[i]
                     let p str = row.file
-                    var j int = 0
-                    var found bool = false
-                    while j < .tabs.len() {
-                        if .tabs[j].path == p {
-                            found = true
-                            store.TabActivate(j)
-                        }
-                        j = j + 1
-                    }
-                    if !found {
-                        if exists(p).wait {
-                            store.OpenPath(p)
-                            console_log("fif: open " + p)
-                        }
+                    let rline int = row.line ?? 1
+                    let jl int = if rline > 0 { rline } else { 1 }
+                    .nav_req_json = nav_req_pack("jump", p, jl, 1, -1, 0, false, "", "", true)
+                    store.NavExecuteJump()
+                    if .nav_last_status != "missing" {
+                        console_log("fif: open " + p)
                     }
                 }
             }
@@ -4775,6 +4818,7 @@ store EditorStore {
         // 缺失=零动作+旗标回退（绝不静默）。
         .DiffEditOpen(path, line0) -> {
             if path != "" {
+                store.NavCaptureCurrent()
                 var found int = -1
                 var i int = 0
                 while i < .tabs.len() {
@@ -4795,6 +4839,7 @@ store EditorStore {
                         .tabs[found].ccol = 1
                         .line = line0 + 1
                         .col = 1
+                        store.NavCommitHistory("jump")
                         console_log("diff: 编辑跳转（" + path + " 行 " + (line0 + 1).str() + "）")
                     } else {
                         .diff_edit_pend = true
@@ -4810,6 +4855,7 @@ store EditorStore {
                         console_log("diff: 编辑跳转（新开——" + path + "）")
                     } else {
                         .diff_edit_return = false
+                        .nav_last_status = "missing"
                         console_log("diff: 编辑跳转失败（文件缺失——" + path + "）")
                     }
                 }
@@ -6459,30 +6505,8 @@ store EditorStore {
                 .active_tab_kind = "file"
                 .active_plugin_tab_id = ""
                 .diff_open = false
-                var found int = -1
-                var i int = 0
-                while i < .tabs.len() {
-                    if found < 0 {
-                        let fk str = .tabs[i].kind
-                        let tpath str = .tabs[i].path
-                        if fk == "file" && tpath.replace("\\", "/") == tp {
-                            found = i
-                        }
-                    }
-                    i = i + 1
-                }
-                if found >= 0 {
-                    store.TabActivate(found)
-                    code_editor_set_cursor(.active_key, line0, 0)
-                    store.SyncCursor(.active_key)
-                } else {
-                    if exists(tp).wait {
-                        store.OpenPath(tp)
-                        .diff_edit_key = .active_key
-                        .diff_edit_pend = true
-                        .diff_edit_line = line0
-                    }
-                }
+                .nav_req_json = nav_req_pack("jump", tp, line0 + 1, 1, -1, 0, false, "", "", true)
+                store.NavExecuteJump()
             }
         }
         .TaskPanelToggle -> {
@@ -6799,6 +6823,8 @@ store EditorStore {
             let can_full_edit bool = can_edit && !.big_active
             let can_reopen bool = .reopen_stack.len() > 0
             let can_diff_nav bool = .diff_open
+            let can_back bool = .nav_back_count > 0
+            let can_fwd bool = .nav_forward_count > 0
             var items = [
                 {id: "file.new", label: "新建文件", groupId: "file", groupLabel: "文件", keywords: ["new", "untitled", "新建", "空文件"], shortcut: "Ctrl+N", disabled: false, icon: "file-plus"},
                 {id: "file.open", label: "打开文件…", groupId: "file", groupLabel: "文件", keywords: ["open", "file", "打开"], shortcut: "Ctrl+O", disabled: false, icon: "folder-open"},
@@ -6825,6 +6851,9 @@ store EditorStore {
                 {id: "edit.find-next", label: "查找下一个", groupId: "search", groupLabel: "查找与导航", keywords: ["find next", "下一个"], shortcut: "F3", disabled: !has_tab, icon: ""},
                 {id: "edit.find-prev", label: "查找上一个", groupId: "search", groupLabel: "查找与导航", keywords: ["find prev", "上一个"], shortcut: "Shift+F3", disabled: !has_tab, icon: ""},
                 {id: "edit.goto-line", label: "转到行…", groupId: "search", groupLabel: "查找与导航", keywords: ["goto", "line", "转到行", "跳转"], shortcut: "Ctrl+G", disabled: !has_tab, icon: ""},
+                {id: "edit.goto-symbol", label: "转到符号…", groupId: "search", groupLabel: "查找与导航", keywords: ["symbol", "outline", "goto symbol", "符号", "大纲", "函数"], shortcut: "Ctrl+Shift+O", disabled: !has_tab, icon: ""},
+                {id: "nav.back", label: "导航后退", groupId: "search", groupLabel: "查找与导航", keywords: ["back", "history", "后退", "返回"], shortcut: "Alt+ArrowLeft", disabled: !can_back, icon: ""},
+                {id: "nav.forward", label: "导航前进", groupId: "search", groupLabel: "查找与导航", keywords: ["forward", "history", "前进"], shortcut: "Alt+ArrowRight", disabled: !can_fwd, icon: ""},
                 {id: "search.find-in-files", label: "跨文件查找", groupId: "search", groupLabel: "查找与导航", keywords: ["find in files", "search workspace", "跨文件"], shortcut: "Ctrl+Shift+F", disabled: false, icon: ""},
 
                 {id: "view.toggle-wrap", label: "切换软换行", groupId: "view", groupLabel: "视图", keywords: ["wrap", "word wrap", "软换行", "自动换行", "换行"], shortcut: "", disabled: false, icon: ""},
@@ -7034,7 +7063,6 @@ store EditorStore {
         .PaletteDispatchCommand(cmd_id str) -> {
             if cmd_id == "file.new" { store.ActNew() }
             else if cmd_id == "file.open" { store.ActOpen() }
-            else if cmd_id == "file.quick-open" { store.PaletteOpenFiles() }
             else if cmd_id == "file.save" { store.ActSave() }
             else if cmd_id == "file.save-as" { store.ActSaveAs() }
             else if cmd_id == "file.close-tab" { store.ActCloseActive() }
@@ -7055,6 +7083,18 @@ store EditorStore {
             else if cmd_id == "edit.find-next" { store.FindNext() }
             else if cmd_id == "edit.find-prev" { store.FindPrev() }
             else if cmd_id == "edit.goto-line" { store.GotoOpen() }
+            else if cmd_id == "edit.goto-symbol" {
+                .nav_queued_action = "open_symbols"
+                .nav_queued = true
+            }
+            else if cmd_id == "nav.back" {
+                .nav_queued_action = "back"
+                .nav_queued = true
+            }
+            else if cmd_id == "nav.forward" {
+                .nav_queued_action = "forward"
+                .nav_queued = true
+            }
             else if cmd_id == "search.find-in-files" { store.FifOpen() }
             else if cmd_id == "view.toggle-wrap" { store.PrefToggleWrap() }
             else if cmd_id == "view.toggle-line-numbers" { store.PrefToggleLineNumbers() }
@@ -7098,7 +7138,11 @@ store EditorStore {
                 var allowed bool = false
                 if cmd_id == "file.new" || cmd_id == "file.open" || cmd_id == "file.quick-open" || cmd_id == "file.quit" || cmd_id == "search.find-in-files" || cmd_id == "view.toggle-wrap" || cmd_id == "view.toggle-line-numbers" || cmd_id == "view.toggle-whitespace" || cmd_id == "view.console" || cmd_id == "diff.compare" {
                     allowed = true
-                } else if (cmd_id == "file.save" || cmd_id == "file.save-as" || cmd_id == "file.close-tab" || cmd_id == "edit.copy" || cmd_id == "edit.select-all" || cmd_id == "edit.find" || cmd_id == "edit.find-next" || cmd_id == "edit.find-prev" || cmd_id == "edit.goto-line" || cmd_id == "view.fold") && has_tab {
+                } else if (cmd_id == "file.save" || cmd_id == "file.save-as" || cmd_id == "file.close-tab" || cmd_id == "edit.copy" || cmd_id == "edit.select-all" || cmd_id == "edit.find" || cmd_id == "edit.find-next" || cmd_id == "edit.find-prev" || cmd_id == "edit.goto-line" || cmd_id == "edit.goto-symbol" || cmd_id == "view.fold") && has_tab {
+                    allowed = true
+                } else if cmd_id == "nav.back" && .nav_back_count > 0 {
+                    allowed = true
+                } else if cmd_id == "nav.forward" && .nav_forward_count > 0 {
                     allowed = true
                 } else if (cmd_id == "tab.close-others" || cmd_id == "view.tab-next" || cmd_id == "view.tab-prev" || cmd_id == "view.switch-tab") && can_multi {
                     allowed = true
@@ -7123,6 +7167,13 @@ store EditorStore {
                     store.PaletteOpenFiles()
                     return
                 }
+                if cmd_id == "edit.goto-symbol" {
+                    .palette_last_invoked = cmd_id
+                    .palette_invoke_count = .palette_invoke_count + 1
+                    .nav_queued_action = "open_symbols"
+                    .nav_queued = true
+                    return
+                }
                 .palette_response = pal_response_json(inst, sess, seq, cmd_id, "accepted", "")
                 .palette_last_invoked = cmd_id
                 .palette_invoke_count = .palette_invoke_count + 1
@@ -7131,6 +7182,25 @@ store EditorStore {
                 .palette_error = ""
                 .palette_revision = .palette_revision + 1
                 store.PaletteDispatchCommand(cmd_id)
+                return
+            }
+        }
+
+        .PaletteInvokeNav(payload str) -> {
+            if !.palette_open || payload == "" {
+                return
+            }
+            let req = json.to_value(payload)
+            let inst str = req.instanceToken ?? ""
+            let sess int = req.session ?? 0
+            let seq int = req.seq ?? 0
+            let qseq int = req.querySeq ?? 0
+            let base_rev int = req.baseRevision ?? -1
+            let q str = req.query ?? ""
+            let cmd_id str = req.commandId ?? ""
+            if inst != .palette_instance || sess != .palette_session || qseq != .palette_query_seq || base_rev != .palette_revision || q != .palette_query || cmd_id == "" {
+                .palette_reject_count = .palette_reject_count + 1
+                .palette_response = pal_response_json(inst, sess, seq, cmd_id, "rejected", "列表已过期，请重试")
                 return
             }
 
@@ -7154,14 +7224,122 @@ store EditorStore {
                         k = k + 1
                     }
                     if target_idx >= 0 && target_idx < .tab_count {
-                        store.ActivateAt(target_idx)
+                        let tp str = .tabs[target_idx].path
+                        if tp != "" && .tabs[target_idx].kind == "file" {
+                            .nav_req_json = nav_req_pack("jump", tp, .tabs[target_idx].cline, .tabs[target_idx].ccol, -1, 0, false, "", "", false)
+                            .nav_queued_action = "execute"
+                            .nav_queued = true
+                        } else {
+                            .nav_req_json = nav_req_pack("activate", "", target_idx, 1, -1, 0, false, "", "", false)
+                            .nav_queued_action = "activate_idx"
+                            .nav_queued = true
+                        }
                     }
                 } else if cmd_id.starts_with("path:") {
                     let target_path str = cmd_id.substr(5, cmd_id.len() - 5)
                     if target_path != "" {
-                        store.OpenPath(target_path)
+                        .nav_req_json = nav_req_pack("jump", target_path, 1, 1, -1, 0, false, "", "", false)
+                        .nav_queued_action = "execute"
+                        .nav_queued = true
                     }
                 }
+                return
+            }
+
+            if .palette_mode == "symbols" {
+                if .tab < 0 || .tab >= .tabs.len() || .tabs[.tab].kind != "file" || !.tabs[.tab].loaded {
+                    .palette_reject_count = .palette_reject_count + 1
+                    .palette_response = pal_response_json(inst, sess, seq, cmd_id, "rejected", "当前无活动文件")
+                    return
+                }
+                var found_sym bool = false
+                var sym_name str = ""
+                var sym_line int = 1
+                var sym_col int = 1
+                var sym_anchor str = ""
+                for s in .palette_symbols {
+                    let sid str = s.id ?? ""
+                    if sid == cmd_id {
+                        found_sym = true
+                        sym_name = s.name ?? ""
+                        sym_line = s.line ?? 1
+                        sym_col = s.col ?? 1
+                        sym_anchor = s.anchor_text ?? ""
+                        break
+                    }
+                }
+                if !found_sym {
+                    .palette_reject_count = .palette_reject_count + 1
+                    .palette_response = pal_response_json(inst, sess, seq, cmd_id, "rejected", "符号不存在或已过期")
+                    return
+                }
+                // Capture current location and execute navigate_to directly without
+                // inlining ActivateAt/OpenPath/exists into PaletteInvoke's MIR.
+                let skey str = .tabs[.tab].key
+                let sdoc int = .tabs[.tab].doc_id
+                let sgen int = .tabs[.tab].gen
+                let spath str = .tabs[.tab].path
+                var cap_ok bool = false
+                var cap_rev int = 0
+                var cap_line int = .tabs[.tab].cline
+                var cap_col int = .tabs[.tab].ccol
+                var cap_byte int = 0
+                var cap_scroll int = 0
+                var cap_anchor str = ""
+                .find_req_seq = .find_req_seq + 1
+                let cap_req str = "{\"v\":1,\"action\":\"capture_location\",\"request_id\":" + .find_req_seq.str() + ",\"doc_id\":" + sdoc.str() + ",\"gen\":" + sgen.str() + "}"
+                let cap_raw str = code_editor_search(skey, cap_req)
+                if cap_raw != "" {
+                    let cv = json.to_value(cap_raw)
+                    if (cv.status ?? "") == "ok" {
+                        cap_ok = true
+                        cap_rev = cv.revision ?? 0
+                        cap_line = cv.line ?? cap_line
+                        cap_col = cv.col ?? cap_col
+                        cap_byte = cv.byte_offset ?? 0
+                        cap_scroll = cv.scroll_line ?? 0
+                        cap_anchor = cv.anchor_text ?? ""
+                    }
+                }
+                .find_req_seq = .find_req_seq + 1
+                let nav_req str = "{\"v\":1,\"action\":\"navigate_to\",\"request_id\":" + .find_req_seq.str() + ",\"doc_id\":" + sdoc.str() + ",\"gen\":" + sgen.str() + ",\"line\":" + sym_line.str() + ",\"col\":" + sym_col.str() + ",\"scroll_line\":-1,\"expected_revision\":" + .palette_symbols_rev.str() + ",\"require_relocate\":true,\"anchor_text\":\"" + json_escape(sym_anchor) + "\",\"symbol_name\":\"" + json_escape(sym_name) + "\"}"
+                let nav_raw str = code_editor_search(skey, nav_req)
+                let nv = json.to_value(nav_raw)
+                if (nv.status ?? "") != "ok" {
+                    .nav_last_status = "rejected"
+                    .nav_last_reason = nv.code ?? "stale_unrelocatable"
+                    .palette_reject_count = .palette_reject_count + 1
+                    .palette_response = pal_response_json(inst, sess, seq, cmd_id, "rejected", "符号位置已失效，请重新打开列表")
+                    return
+                }
+                let nl int = nv.cursor_line ?? sym_line
+                let nc int = nv.cursor_col ?? sym_col
+                let moved bool = !cap_ok || nl != cap_line || nc != cap_col
+                .line = nl
+                .col = nc
+                .sel = nv.sel_len ?? 0
+                .tabs[.tab].cline = nl
+                .tabs[.tab].ccol = nc
+                let unfolded_now bool = (nv.unfolded ?? false) == true
+                .nav_last_status = "ok"
+                .nav_last_reason = ""
+                .nav_last_relocated = (nv.relocated ?? false) == true
+                .nav_last_unfolded = unfolded_now
+                .nav_last_scroll_line = nv.scroll_line ?? 0
+                if unfolded_now {
+                    .fold_hidden = code_editor_fold_hidden_count(skey)
+                }
+                if moved && spath != "" {
+                    .nav_cap_json = nav_cap_pack(spath, skey, sdoc, sgen, cap_rev, cap_line, cap_col, cap_byte, cap_scroll, cap_anchor)
+                    store.NavCommitHistory("jump")
+                }
+                .palette_response = pal_response_json(inst, sess, seq, cmd_id, "accepted", "")
+                .palette_last_invoked = cmd_id
+                .palette_invoke_count = .palette_invoke_count + 1
+                .palette_open = false
+                .palette_notice = ""
+                .palette_error = ""
+                .palette_revision = .palette_revision + 1
                 return
             }
         }
@@ -7197,6 +7375,485 @@ store EditorStore {
                 let req = json.to_value(payload)
                 .palette_error = req.message ?? payload
             }
+        }
+
+        // ---- PLAN-039: Current-file symbols & unified navigation history ----
+        .PaletteOpenSymbols -> {
+            .palette_mode = "symbols"
+            .palette_title = "转到符号"
+            .palette_placeholder = "输入符号名或容器名…"
+            .palette_filter_mode = "local"
+            .palette_query = ""
+            .palette_instance = ""
+            .palette_session = 0
+            .palette_query_seq = 0
+            .palette_results_session = 0
+            .palette_results_query_seq = 0
+            .palette_results_query = ""
+            .palette_response = ""
+            .palette_error = ""
+            .palette_notice = ""
+            .palette_truncated = false
+            .palette_scanned = 0
+            .palette_symbols = []
+            .palette_symbols_count = 0
+            .palette_symbols_source = "none"
+            .palette_symbols_rev = 0
+            var items = []
+            var item_count int = 0
+            if .tab_count > 0 && .tab >= 0 && .tab < .tabs.len() && .tabs[.tab].kind == "file" {
+                if !.tabs[.tab].loaded {
+                    .palette_notice = "文件正在加载中，请稍候"
+                } else {
+                    let key str = .tabs[.tab].key
+                    let doc_id int = .tabs[.tab].doc_id
+                    let gen int = .tabs[.tab].gen
+                    let fp str = .tabs[.tab].path
+                    .find_req_seq = .find_req_seq + 1
+                    let reqid int = .find_req_seq
+                    let req str = "{\"v\":1,\"action\":\"symbols\",\"request_id\":" + reqid.str() + ",\"doc_id\":" + doc_id.str() + ",\"gen\":" + gen.str() + ",\"file_path\":\"" + json_escape(fp) + "\"}"
+                    let raw str = code_editor_search(key, req)
+                    if raw != "" {
+                        let v = json.to_value(raw)
+                        .palette_symbols_source = v.source ?? "none"
+                        .palette_symbols_rev = v.revision ?? 0
+                        let syms = v.symbols ?? []
+                        var names = []
+                        var kept = []
+                        for s in syms {
+                            let sname str = s.name ?? ""
+                            if sname != "" {
+                                kept.push(s)
+                                names.push(sname)
+                            }
+                        }
+                        for s in kept {
+                            let sid str = s.id ?? ""
+                            let sname str = s.name ?? ""
+                            let skind str = s.kind ?? "symbol"
+                            let scont str = s.container ?? ""
+                            let sdepth int = s.depth ?? 0
+                            let sline int = s.line ?? 1
+                            var occ int = 0
+                            for nm in names {
+                                let nm_s str = nm
+                                if nm_s == sname {
+                                    occ = occ + 1
+                                }
+                            }
+                            var indent str = ""
+                            var d int = 0
+                            while d < sdepth && d < 6 {
+                                indent = indent + "  "
+                                d = d + 1
+                            }
+                            var lbl str = indent + sname
+                            if occ > 1 {
+                                if scont != "" {
+                                    lbl = indent + sname + " — " + scont + " (L" + sline.str() + ")"
+                                } else {
+                                    lbl = indent + sname + " (L" + sline.str() + ")"
+                                }
+                            } else if scont != "" {
+                                lbl = indent + sname + " — " + scont
+                            }
+                            let hint str = skind + " · L" + sline.str()
+                            items.push({id: sid, label: lbl, groupId: "symbols", groupLabel: "当前文件符号", keywords: [sname, scont, skind, sline.str()], shortcut: hint, disabled: false, icon: ""})
+                            item_count = item_count + 1
+                        }
+                        .palette_symbols = kept
+                        .palette_symbols_count = item_count
+                    }
+                    if item_count == 0 {
+                        .palette_notice = "当前文件无符号（可用 Ctrl+G 按行跳转）"
+                    }
+                }
+            } else {
+                .palette_notice = "当前无活动文件"
+            }
+            .palette_items = items
+            .palette_count = item_count
+            .palette_open_seq = .palette_open_seq + 1
+            .palette_open = true
+            .palette_revision = .palette_revision + 1
+        }
+
+        .NavCaptureCurrent -> {
+            .nav_cap_json = ""
+            if .tab_count > 0 && .tab >= 0 && .tab < .tabs.len() && .tabs[.tab].kind == "file" && .tabs[.tab].path != "" {
+                var crev int = 0
+                var cline int = .tabs[.tab].cline
+                var ccol int = .tabs[.tab].ccol
+                var cbyte int = 0
+                var cscroll int = 0
+                var canchor str = ""
+                if .tabs[.tab].loaded {
+                    .find_req_seq = .find_req_seq + 1
+                    let reqid int = .find_req_seq
+                    let req str = "{\"v\":1,\"action\":\"capture_location\",\"request_id\":" + reqid.str() + ",\"doc_id\":" + .tabs[.tab].doc_id.str() + ",\"gen\":" + .tabs[.tab].gen.str() + "}"
+                    let raw str = code_editor_search(.tabs[.tab].key, req)
+                    if raw != "" {
+                        let v = json.to_value(raw)
+                        if (v.status ?? "") == "ok" {
+                            crev = v.revision ?? 0
+                            cline = v.line ?? cline
+                            ccol = v.col ?? ccol
+                            cbyte = v.byte_offset ?? 0
+                            cscroll = v.scroll_line ?? 0
+                            canchor = v.anchor_text ?? ""
+                        }
+                    }
+                }
+                .nav_cap_json = nav_cap_pack(.tabs[.tab].path, .tabs[.tab].key, .tabs[.tab].doc_id, .tabs[.tab].gen, crev, cline, ccol, cbyte, cscroll, canchor)
+            }
+        }
+
+        .NavCommitHistory(kind str) -> {
+            if .nav_cap_json == "" {
+                return
+            }
+            let entry = json.to_value(.nav_cap_json)
+            let epath str = entry.path ?? ""
+            if epath == "" {
+                return
+            }
+            let eline int = entry.line ?? 1
+            let ecol int = entry.col ?? 1
+            if kind == "back" {
+                var next_fwd = []
+                var start int = 0
+                let flen int = .nav_forward.len()
+                if flen >= 100 {
+                    start = flen - 99
+                }
+                var fi int = start
+                while fi < flen {
+                    next_fwd.push(.nav_forward[fi])
+                    fi = fi + 1
+                }
+                next_fwd.push(entry)
+                .nav_forward = next_fwd
+                .nav_forward_count = next_fwd.len()
+                return
+            }
+            if kind == "forward" {
+                var next_back = []
+                var start int = 0
+                let blen int = .nav_back.len()
+                if blen >= 100 {
+                    start = blen - 99
+                }
+                var bi int = start
+                while bi < blen {
+                    next_back.push(.nav_back[bi])
+                    bi = bi + 1
+                }
+                next_back.push(entry)
+                .nav_back = next_back
+                .nav_back_count = next_back.len()
+                return
+            }
+            let blen int = .nav_back.len()
+            var is_dup bool = false
+            if blen > 0 {
+                let top = .nav_back[blen - 1]
+                let tp str = top.path ?? ""
+                let tl int = top.line ?? 0
+                let tc int = top.col ?? 0
+                if norm_path(tp) == norm_path(epath) && tl == eline && tc == ecol {
+                    is_dup = true
+                }
+            }
+            if !is_dup {
+                var next_back = []
+                var start int = 0
+                if blen >= 100 {
+                    start = blen - 99
+                }
+                var bi int = start
+                while bi < blen {
+                    next_back.push(.nav_back[bi])
+                    bi = bi + 1
+                }
+                next_back.push(entry)
+                .nav_back = next_back
+                .nav_back_count = next_back.len()
+            }
+            .nav_forward = []
+            .nav_forward_count = 0
+        }
+
+        .NavExecuteJump -> {
+            if .nav_req_json == "" {
+                .nav_last_status = "rejected"
+                .nav_last_reason = "empty_req"
+                return
+            }
+            let r = json.to_value(.nav_req_json)
+            let rkind str = r.kind ?? "jump"
+            let tp str = r.path ?? ""
+            let rline int = r.line ?? 1
+            let rcol int = r.col ?? 1
+            let rscroll int = r.scroll_line ?? -1
+            let rrev int = r.rev ?? 0
+            let rreloc bool = (r.req_reloc ?? false) == true
+            let ranchor str = r.anchor ?? ""
+            let rsym str = r.symbol ?? ""
+            let ruse_line bool = (r.use_line ?? true) == true
+            if tp == "" {
+                .nav_last_status = "rejected"
+                .nav_last_reason = "empty_path"
+                return
+            }
+            store.NavCaptureCurrent()
+            let tnorm str = norm_path(tp)
+            var found int = -1
+            var i int = 0
+            while i < .tabs.len() {
+                if .tabs[i].kind == "file" && .tabs[i].path != "" && norm_path(.tabs[i].path) == tnorm {
+                    found = i
+                    break
+                }
+                i = i + 1
+            }
+
+            if found >= 0 && found == .tab && .tabs[found].loaded {
+                if !ruse_line {
+                    .nav_last_status = "ok"
+                    .nav_last_reason = ""
+                    return
+                }
+                .find_req_seq = .find_req_seq + 1
+                let reqid int = .find_req_seq
+                let r_reloc str = if rreloc { "true" } else { "false" }
+                let req str = "{\"v\":1,\"action\":\"navigate_to\",\"request_id\":" + reqid.str() + ",\"doc_id\":" + .tabs[found].doc_id.str() + ",\"gen\":" + .tabs[found].gen.str() + ",\"line\":" + rline.str() + ",\"col\":" + rcol.str() + ",\"scroll_line\":" + rscroll.str() + ",\"expected_revision\":" + rrev.str() + ",\"require_relocate\":" + r_reloc + ",\"anchor_text\":\"" + json_escape(ranchor) + "\",\"symbol_name\":\"" + json_escape(rsym) + "\"}"
+                let raw str = code_editor_search(.tabs[found].key, req)
+                let v = json.to_value(raw)
+                if (v.status ?? "") == "ok" {
+                    let nl int = v.cursor_line ?? rline
+                    let nc int = v.cursor_col ?? rcol
+                    var moved bool = true
+                    if .nav_cap_json != "" {
+                        let cv = json.to_value(.nav_cap_json)
+                        let cp str = cv.path ?? ""
+                        let cl int = cv.line ?? 0
+                        let cc int = cv.col ?? 0
+                        moved = norm_path(cp) != tnorm || nl != cl || nc != cc
+                    }
+                    let unfolded_now bool = (v.unfolded ?? false) == true
+                    .line = nl
+                    .col = nc
+                    .sel = v.sel_len ?? 0
+                    .tabs[found].cline = nl
+                    .tabs[found].ccol = nc
+                    .nav_last_status = "ok"
+                    .nav_last_reason = ""
+                    .nav_last_relocated = (v.relocated ?? false) == true
+                    .nav_last_unfolded = unfolded_now
+                    .nav_last_scroll_line = v.scroll_line ?? 0
+                    if unfolded_now {
+                        .fold_hidden = code_editor_fold_hidden_count(.tabs[found].key)
+                    }
+                    if rkind != "jump" || moved {
+                        store.NavCommitHistory(rkind)
+                    }
+                } else {
+                    .nav_last_status = "rejected"
+                    .nav_last_reason = v.code ?? "navigate_failed"
+                    console_log("nav: 跳转被拒绝（" + .nav_last_reason + "）")
+                }
+                return
+            }
+
+            if found >= 0 {
+                .diff_open = false
+                store.ActivateAt(found)
+                let target_key str = .tabs[found].key
+                if .tabs[found].loaded {
+                    if ruse_line {
+                        .find_req_seq = .find_req_seq + 1
+                        let reqid int = .find_req_seq
+                        let r_reloc str = if rreloc { "true" } else { "false" }
+                        let req str = "{\"v\":1,\"action\":\"navigate_to\",\"request_id\":" + reqid.str() + ",\"doc_id\":" + .tabs[found].doc_id.str() + ",\"gen\":" + .tabs[found].gen.str() + ",\"line\":" + rline.str() + ",\"col\":" + rcol.str() + ",\"scroll_line\":" + rscroll.str() + ",\"expected_revision\":" + rrev.str() + ",\"require_relocate\":" + r_reloc + ",\"anchor_text\":\"" + json_escape(ranchor) + "\",\"symbol_name\":\"" + json_escape(rsym) + "\"}"
+                        let raw str = code_editor_search(target_key, req)
+                        let v = json.to_value(raw)
+                        if (v.status ?? "") == "ok" {
+                            let nl int = v.cursor_line ?? rline
+                            let nc int = v.cursor_col ?? rcol
+                            let unfolded_now bool = (v.unfolded ?? false) == true
+                            .line = nl
+                            .col = nc
+                            .sel = v.sel_len ?? 0
+                            .tabs[found].cline = nl
+                            .tabs[found].ccol = nc
+                            .nav_last_relocated = (v.relocated ?? false) == true
+                            .nav_last_unfolded = unfolded_now
+                            .nav_last_scroll_line = v.scroll_line ?? 0
+                            if unfolded_now {
+                                .fold_hidden = code_editor_fold_hidden_count(target_key)
+                            }
+                        }
+                    }
+                    .nav_last_status = "ok"
+                    .nav_last_reason = ""
+                    store.NavCommitHistory(rkind)
+                    return
+                }
+                let src_json str = if .nav_cap_json == "" { "null" } else { .nav_cap_json }
+                .nav_pending_active = true
+                .nav_pending_key = target_key
+                .nav_pending_json = "{\"req\":" + .nav_req_json + ",\"src\":" + src_json + "}"
+                .nav_last_status = "pending"
+                .nav_last_reason = ""
+                return
+            }
+
+            let target_exists bool = exists(tp).wait
+            if !target_exists {
+                .nav_last_status = "missing"
+                .nav_last_reason = "missing"
+                console_log("nav: 目标文件不存在：" + tp)
+                return
+            }
+            .diff_open = false
+            store.OpenPath(tp)
+            let src_json str = if .nav_cap_json == "" { "null" } else { .nav_cap_json }
+            .nav_pending_active = true
+            .nav_pending_key = .active_key
+            .nav_pending_json = "{\"req\":" + .nav_req_json + ",\"src\":" + src_json + "}"
+            .nav_last_status = "pending"
+            .nav_last_reason = ""
+        }
+
+        .NavPendingTick -> {
+            if .nav_queued {
+                let act str = .nav_queued_action
+                .nav_queued = false
+                .nav_queued_action = ""
+                if act == "execute" {
+                    store.NavExecuteJump()
+                } else if act == "commit_jump" {
+                    store.NavCommitHistory("jump")
+                } else if act == "activate_idx" {
+                    if .nav_req_json != "" {
+                        let rv = json.to_value(.nav_req_json)
+                        let ti int = rv.line ?? -1
+                        if ti >= 0 && ti < .tab_count {
+                            store.ActivateAt(ti)
+                        }
+                    }
+                } else if act == "open_symbols" {
+                    store.PaletteOpenSymbols()
+                } else if act == "back" {
+                    store.NavBack()
+                } else if act == "forward" {
+                    store.NavForward()
+                }
+            }
+            if !.nav_pending_active {
+                return
+            }
+            var idx int = -1
+            var i int = 0
+            while i < .tabs.len() {
+                if .tabs[i].key == .nav_pending_key {
+                    idx = i
+                    break
+                }
+                i = i + 1
+            }
+            if idx < 0 {
+                .nav_pending_active = false
+                return
+            }
+            if !.tabs[idx].loaded {
+                return
+            }
+            .nav_pending_active = false
+            let pj = json.to_value(.nav_pending_json)
+            let r = pj.req
+            let rkind str = r.kind ?? "jump"
+            let rline int = r.line ?? 1
+            let rcol int = r.col ?? 1
+            let rscroll int = r.scroll_line ?? -1
+            let rrev int = r.rev ?? 0
+            let rreloc bool = (r.req_reloc ?? false) == true
+            let ranchor str = r.anchor ?? ""
+            let rsym str = r.symbol ?? ""
+            let ruse_line bool = (r.use_line ?? true) == true
+            if ruse_line {
+                .find_req_seq = .find_req_seq + 1
+                let reqid int = .find_req_seq
+                let r_reloc str = if rreloc { "true" } else { "false" }
+                let req str = "{\"v\":1,\"action\":\"navigate_to\",\"request_id\":" + reqid.str() + ",\"doc_id\":" + .tabs[idx].doc_id.str() + ",\"gen\":" + .tabs[idx].gen.str() + ",\"line\":" + rline.str() + ",\"col\":" + rcol.str() + ",\"scroll_line\":" + rscroll.str() + ",\"expected_revision\":" + rrev.str() + ",\"require_relocate\":" + r_reloc + ",\"anchor_text\":\"" + json_escape(ranchor) + "\",\"symbol_name\":\"" + json_escape(rsym) + "\"}"
+                let raw str = code_editor_search(.tabs[idx].key, req)
+                let v = json.to_value(raw)
+                if (v.status ?? "") == "ok" {
+                    let nl int = v.cursor_line ?? rline
+                    let nc int = v.cursor_col ?? rcol
+                    let unfolded_now bool = (v.unfolded ?? false) == true
+                    .line = nl
+                    .col = nc
+                    .sel = v.sel_len ?? 0
+                    .tabs[idx].cline = nl
+                    .tabs[idx].ccol = nc
+                    .nav_last_relocated = (v.relocated ?? false) == true
+                    .nav_last_unfolded = unfolded_now
+                    .nav_last_scroll_line = v.scroll_line ?? 0
+                    if unfolded_now {
+                        .fold_hidden = code_editor_fold_hidden_count(.tabs[idx].key)
+                    }
+                }
+            }
+            let src = pj.src
+            let sp str = src.path ?? ""
+            if sp != "" {
+                .nav_cap_json = nav_cap_pack(sp, src.key ?? "", src.doc_id ?? 0, src.gen ?? 0, src.rev ?? 0, src.line ?? 1, src.col ?? 1, src.byte_offset ?? 0, src.scroll_line ?? 0, src.anchor_text ?? "")
+            } else {
+                .nav_cap_json = ""
+            }
+            .nav_last_status = "ok"
+            .nav_last_reason = ""
+            store.NavCommitHistory(rkind)
+            .console = console_lines()
+        }
+
+        .NavBack -> {
+            let n int = .nav_back.len()
+            if n <= 0 {
+                return
+            }
+            let target = .nav_back[n - 1]
+            var next_back = []
+            var i int = 0
+            while i < n - 1 {
+                next_back.push(.nav_back[i])
+                i = i + 1
+            }
+            .nav_back = next_back
+            .nav_back_count = next_back.len()
+            .nav_req_json = nav_req_pack("back", target.path ?? "", target.line ?? 1, target.col ?? 1, target.scroll_line ?? -1, target.rev ?? 0, false, target.anchor_text ?? "", "", true)
+            store.NavExecuteJump()
+            .console = console_lines()
+        }
+
+        .NavForward -> {
+            let n int = .nav_forward.len()
+            if n <= 0 {
+                return
+            }
+            let target = .nav_forward[n - 1]
+            var next_fwd = []
+            var i int = 0
+            while i < n - 1 {
+                next_fwd.push(.nav_forward[i])
+                i = i + 1
+            }
+            .nav_forward = next_fwd
+            .nav_forward_count = next_fwd.len()
+            .nav_req_json = nav_req_pack("forward", target.path ?? "", target.line ?? 1, target.col ?? 1, target.scroll_line ?? -1, target.rev ?? 0, false, target.anchor_text ?? "", "", true)
+            store.NavExecuteJump()
+            .console = console_lines()
         }
     }
 }
