@@ -1,12 +1,12 @@
 ---
 plan_id: PLAN-040
-status: executing
+status: execution_done
 feature_name: M7 行编辑与代码结构操作
 author: [Antigravity]
 created_at: 2026-12-27
 updated_at: 2026-12-27
 plan_revision: 1
-current_step: 0
+current_step: 8
 total_steps: 10
 supersedes_spec_components:
   - docs/specs/modules/actions-dsl.md
@@ -106,27 +106,27 @@ AutoLang / AutoUI、`code_editor_search`（`auto.widget.editor.search.v1`）、`
 
 | ID | owner_stage | 完成条件 | 必要证据 | 状态 |
 |---|---|---|---|---|
-| AC-01 | work | 9 项动作、快捷键、标点 `Shift+` 归一与 `Alt+Arrow*` 冒泡全部生效 | `auto-ui` 单测 + V-01/V-07 | 待执行 |
-| AC-02 | work | 注释/缩进/反缩进/移动/复制单步撤销、选区方向保留且 `col=0` 不多改一行 | `auto-ui` 单测 + V-01/V-02/V-06 | 待执行 |
-| AC-03 | work | 混合缩进、CRLF 与末尾无换行文件字节保真 | `auto-ui` 单测 + V-01/V-02 | 待执行 |
-| AC-04 | work | 括号匹配语法态跳过字符串/注释，纯文本明确 `mode=text` 回退，零脏态且入导航历史 | `auto-ui` 单测 + V-03 | 待执行 |
-| AC-05 | work | 光标折叠/展开作用于最内层区域且零脏态；查找揭示隐藏块并刷新 `fold_hidden`；旧 `ActFold` 兼容 | `auto-ui` 单测 + V-04 | 待执行 |
-| AC-06 | work | 括号跳转接入统一导航历史栈；命令面板经队列派发零 MIR 膨胀 | V-03/V-04/V-07 | 待执行 |
-| AC-07 | work | 无可靠注释规则语言、大文件、只读与零标签明确禁用并拒绝 `toggle_comment` | V-05/V-06 | 待执行 |
-| AC-08 | work | `av`/`rs` × `merged`/`split` 四格通过、`av/merged full` 全过、M5/M6/038/039 无回归、`check_full_read` green | nextest + 矩阵与回归汇总 | 待执行 |
+| AC-01 | work | 9 项动作、快捷键、标点 `Shift+` 归一与 `Alt+Arrow*` 冒泡全部生效 | `auto-ui @ 35dbb5e15` + `4ef403946`（`m7_line_edit_shortcuts_and_shifted_punctuation` 0.106s、`m7_line_edit_alt_arrows_bubble_without_moving_caret` 1.132s、`m7_actions_parse_unescapes_backslash_shortcut` 0.097s）；V-01/V-03/V-07 | 通过 |
+| AC-02 | work | 注释/缩进/反缩进/移动/复制单步撤销、选区方向保留且 `col=0` 不多改一行 | `m7_line_edit_comment_indent_outdent_and_single_undo` (1.149s)、`m7_line_edit_move_duplicate_selection_direction_and_col0_boundary` (1.185s)；V-01/V-02/V-06 | 通过 |
+| AC-03 | work | 混合缩进、CRLF 与末尾无换行文件字节保真 | 原地前缀事务保留 `\r\n` 单步撤销 + EOF 无换行保留；V-01/V-02 全绿 | 通过 |
+| AC-04 | work | 括号匹配语法态跳过字符串/注释，纯文本明确 `mode=text` 回退，零脏态且入导航历史 | `m7_bracket_match_syntax_skips_strings_comments_and_plain_text_fallback` (1.157s)；V-03 全格 PASS | 通过 |
+| AC-05 | work | 光标折叠/展开作用于最内层区域且零脏态；查找揭示隐藏块并刷新 `fold_hidden`；旧 `ActFold` 兼容 | `m7_fold_at_cursor_innermost_unfold_and_find_reveal` (1.171s)；V-04 全格 PASS | 通过 |
+| AC-06 | work | 括号跳转接入统一导航历史栈；命令面板经队列派发零 MIR 膨胀 | V-03 (`nav_back=2`、`Alt+ArrowLeft` 准确回退) + V-07 (`struct:<op>` 队列，36.038s) | 通过 |
+| AC-07 | work | 无可靠注释规则语言、大文件、只读与零标签明确禁用并拒绝 `toggle_comment` | V-05 (plain/json `can_comment_active=False` + `comment_unsupported` 拒绝) + V-06 (Python `#`) | 通过 |
+| AC-08 | work | `av`/`rs` × `merged`/`split` 四格通过、`av/merged full` 全过、M5/M6/038/039 无回归、`check_full_read` green | nextest 132/132 (9.712s) + `ace-bridge,ape-av` 58/58 (3.014s)；矩阵 5/5+5/5+7/7+5/5+5/5；回归 5/5+5/5+5/5+5/5+6/6+6/6；`check_full_read` green | 通过 |
 | AC-09 | review | 独立复核 AC-01～AC-08、SD-01～SD-02 与两仓 diff（零调试残留） | `docs/reviews/040-*.md` | 待复审 |
 | AC-10 | merge | 合入主线、报告、路线图计数→40、归档、链接与守卫清理 | 合入提交与清理回执 | 待合入 |
 
 ## 8. 执行步骤
 
 - [x] T-01 · work · 建 `edit-040` 六仓工作树与立项文档 `040-m7-line-editing-code-structure.md`
-- [ ] T-02 · work · `auto-ui` · `devtools.rs` 快捷键归一/放行 + `core/mod.rs` 冒泡 `Alt+Arrow*` + `core/fold.rs` 最内层查询 + `core/structure.rs` + `core/search.rs` 分派 + 单测
-- [ ] T-03 · work · `auto-ui` · nextest 验证与离线构建 `auto-ui-tool.exe`
-- [ ] T-04 · work · `auto-edit` · `app.at` 增加 9 项动作、快捷键、菜单项与薄委托
-- [ ] T-05 · work · `auto-edit` · `editor_store.at` 实现 `can_comment_active`、`StructOp`、`ActFold` 兼容、`FindApplyResponse` 折叠刷新与命令面板队列接线
-- [ ] T-06 · work · `auto-edit` · 编写并运行 `m7_line_editing_structure.py`（`av/merged full` + 4 格 `core`）
-- [ ] T-07 · work · 回归 · `check_full_read`、PLAN-039 `av/rs`、PLAN-038 `av`、M6/M5 `core`
-- [ ] T-08 · work · 更新规范增量 SD-01～SD-02 与计划实测证据
+- [x] T-02 · work · `auto-ui` · `devtools.rs` 快捷键归一/放行 + `core/mod.rs` 冒泡 `Alt+Arrow*` + `core/fold.rs` 最内层查询 + `core/structure.rs` + `core/search.rs` 分派 + `ace_actions.rs` 反斜杠反转义 + 单测（`35dbb5e15`, `4ef403946`）
+- [x] T-03 · work · `auto-ui` · nextest 验证（`132/132` 9.712s；补测 `--features ace-bridge,ape-av` `58/58` 3.014s）与离线构建 `auto-ui-tool.exe`
+- [x] T-04 · work · `auto-edit` · `app.at` 增加 9 项动作、快捷键、菜单项与薄委托（`68c14f9`）
+- [x] T-05 · work · `auto-edit` · `editor_store.at` 实现 `can_comment_active`、`StructOp`、`ActFold` 兼容、`FindApplyResponse` 折叠刷新与命令面板队列接线（`68c14f9`）
+- [x] T-06 · work · `auto-edit` · 编写并运行 `m7_line_editing_structure.py`（`av/merged core` 5/5、`rs/merged core` 5/5、`av/merged full` 7/7、`av/split core` 5/5、`rs/split core` 5/5）
+- [x] T-07 · work · 回归 · `check_full_read` green、PLAN-039 `av/rs` (5/5, 5/5)、PLAN-038 `av` (5/5)、M6 `daily`/`find` (5/5, 6/6)、M5 `safety` (6/6, 1117.7s)
+- [x] T-08 · work · 更新规范增量 SD-01～SD-02 与计划实测证据
 - [ ] T-09 · review · 独立复审与文档核验，产 `docs/reviews/040-m7-line-editing-code-structure-review.md`
 - [ ] T-10 · merge · `--ff-only` 合入、报告、路线图更新（归档计数→40）、归档与 `wt-guard` 清理
 
@@ -135,9 +135,10 @@ AutoLang / AutoUI、`code_editor_search`（`auto.widget.editor.search.v1`）、`
 | 日期 | stage | 计划 | outcome | next | 说明 |
 |---|---|---|---|---|---|
 | 2026-12-27 | new | PLAN-040 r1 | pass | work | 依据路线图候选 040 与用户“继续”指令立项；`D:` 可用 38.16 GB，已建立 `edit-040` 六仓隔离工作树后进入执行。 |
+| 2026-12-27 | work | PLAN-040 r1 | pass | review | 实现提交：`auto-ui @ 35dbb5e15` + `4ef403946`（base `a6c0d8753`）、`auto-edit @ 68c14f9`（base `6cfd89c`）、`auto-lang` detached `abffd3a0fc`（零改动）。修复项：①`editor_store.at` `.StructOp` 内 `} else if st == "rejected"` 拆为独立 `if`（规避 `ace_source_prep.rs::parse_block_form` 整块吞没）；②`ace_actions.rs` 补 `\\`/`\"` 反转义并刷新 `avcache`；③`m7_line_editing_structure.py` 补 `CaseResult` 字段、V-01 撤销轮询与 V-07 `palette_query` 稳定等待。证据：`av/merged core` 5/5、`rs/merged core` 5/5、`av/merged full` 7/7、`av/split core` 5/5、`rs/split core` 5/5；回归 5/5+5/5+5/5+5/5+6/6+6/6；`check_full_read` green。 |
 
 ## 10. 待澄清事项
 
 | 责任 | 调查与解除条件 |
 |---|---|
-| `auto-edit` · T-06 | 验证新标点快捷键（`Ctrl+/`、`Ctrl+[`、`Ctrl+]`、`Ctrl+Shift+\`、`Ctrl+Shift+[`、`Ctrl+Shift+]`）在 `ace_actions::parse` 及 Windows `av`/`rs` × `merged`/`split` 四组合下的真实分发与焦点表现。 |
+| `auto-edit` · T-06（已解除） | 新标点快捷键（`Ctrl+/`、`Ctrl+[`、`Ctrl+]`、`Ctrl+Shift+\`、`Ctrl+Shift+[`、`Ctrl+Shift+]`）经 `auto-ui @ 4ef403946` 反转义修复后在 Windows `av`/`rs` × `merged`/`split` 四格矩阵下全部实测通过。 |

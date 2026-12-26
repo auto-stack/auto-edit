@@ -76,3 +76,11 @@ actions 块仍负责快捷键三源绑定。
 
 - **新增动作与快捷键**：`edit.goto-symbol` → `.PaletteOpenSymbols`（`Ctrl+Shift+O`）、`nav.back` → `.NavBack`（`Alt+ArrowLeft`）、`nav.forward` → `.NavForward`（`Alt+ArrowRight`）。菜单栏与 `actions {}` 声明同源，用户键位覆盖照旧生效。
 - **全局放行**：`auto-ui` `devtools.rs::is_global_shortcut_when_captured` 补充 `"Ctrl+Shift+O"`（`"Alt+ArrowLeft"` / `"Alt+ArrowRight"` 既有在册），编辑器持有键盘焦点时直达当前文件符号跳转与历史前进/后退。
+
+## 行编辑与代码结构动作、标点快捷键归一与冒泡（PLAN-040 / M7，SD-01）
+
+- **新增动作与快捷键**：在 `actions {}`、菜单栏「编辑」「视图」及命令面板同源注册 9 项动作：`edit.toggle-comment` → `.ActToggleComment`（`Ctrl+/`，`enabled_if: ".store.can_comment_active"`）、`edit.indent-lines` → `.ActIndentLines`（`Ctrl+]`）、`edit.outdent-lines` → `.ActOutdentLines`（`Ctrl+[`）、`edit.move-lines-up` → `.ActMoveLinesUp`（`Alt+ArrowUp`）、`edit.move-lines-down` → `.ActMoveLinesDown`（`Alt+ArrowDown`）、`edit.duplicate-lines-down` → `.ActDuplicateLinesDown`（`Alt+Shift+ArrowDown`）、`edit.goto-bracket` → `.ActGotoBracket`（`Ctrl+Shift+\`）、`view.fold-at-cursor` → `.ActFoldAtCursor`（`Ctrl+Shift+[`）、`view.unfold-at-cursor` → `.ActUnfoldAtCursor`（`Ctrl+Shift+]`）。保留既有 `view.fold`（`ActFold` /「折叠切换」）。
+- **标点 `Shift+` 归一、反斜杠反转义与 `Alt+Arrow*` 冒泡**：
+  - `auto-ui` `devtools.rs::component_shortcut_key` 补充 `'['|'{' → '['`、`']'|'}' → ']'`、`'\\'|'|' → '\\'`、`'/' → '/'` 并在 `'['|'{'|']'|'}'|'\\'|'|'` 按下 Shift 时保留 `"Shift+"` 前缀；`is_global_shortcut_when_captured` 增补上述全部 9 组快捷键。
+  - `auto-ui` `ace_actions.rs` 在 `group_end()`、`fields()` 与 `parse()` 中跳过字符串内转义字符，并把 quoted 字符串中的 `\\`/`\"` 反转义为 `\`/`"`，确保 `shortcut: "Ctrl+Shift+\\"` 与 `component_shortcut_key` 产出一致。
+  - `auto-ui` `code_editor/core/mod.rs::handle_key_inner` 在 `motion` 分支前冒泡 `Alt+Arrow{Up,Down,Left,Right}`（无 `Ctrl`/`Logo`），避免抢移光标。

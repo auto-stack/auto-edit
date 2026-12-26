@@ -508,3 +508,16 @@ JSON 与 Python 本地包使用 `treesitter_query` 载荷绑定宿主内置 `jso
 - **重定位、展开与只读保障**：`navigate_to` 校验 `(doc_id, gen)`；修订变更时按 `anchor_text` / `symbol_name` 就近重定位；找不到且 `require_relocate: true` 时拒绝（`stale_unrelocatable`）且不破坏光标与历史。成功时自动展开覆盖折叠（报告 `unfolded` 并刷新 `fold_hidden`）、滚入视口，保持零编辑零脏态。`EditorKey::Enter` 分支补 `bump_after_edit()`，保证回车换行递增文档修订。
 - **符号面板与双挂载**：`PaletteOpenSymbols` 复用 `CommandPalette`（`palette_mode: "symbols"`, `palette_filter_mode: "local"`），同名符号追加容器与行号消歧，嵌套符号按 `depth` 缩进。`app.at` 按 `palette_mode == "commands"` 与 `!= "commands"` 互斥条件挂载两个 `CommandPalette`，分别绑定 `PaletteInvoke`（39 条命令）与 `PaletteInvokeNav`（`files`/`symbols`），消除导航调用首帧懒编译 33 条命令分支的开销。`symbols` 跳转同步提交 `NavCommitHistory("jump")`，避免立即按 `Alt+ArrowLeft` 时竞态。
 - **统一导航历史栈**：`nav_back` / `nav_forward` 上限各 100，通过 `NavCaptureCurrent` / `NavExecuteJump` / `NavCommitHistory` / `NavPendingTick` 串联 7 个显式跳转入口（`PaletteInvokeNav(symbols)`、`PaletteInvokeNav(files)`、`GotoConfirm`、`OutlineJump`、`FifResultClick`、`TaskProblemJump`、`DiffEditOpen`）。取消、`Escape`、失败跳转与普通光标移动不入栈；新跳转清空前进栈；已关闭目标经 `OpenPath` 懒开后落点；磁盘已删除目标返回 `nav_last_status = "missing"` 且不损坏当前位置。
+
+## 行编辑与代码结构操作契约（PLAN-040 / M7，SD-02）
+
+> 来源：PLAN-040（`auto-ui @ 4ef403946`、`auto-edit @ 68c14f9`）。
+> 验收：`specs/auto-edit/tests/m7_line_editing_structure.py`（`av/rs × merged/split`
+> 四格 `core` 全过，`av/merged full` 7/7 通过）。
+
+- **宿主协议（`code_editor_search`）**：新增 `line_edit`、`bracket_match` 与 `fold_at_cursor` 三个动作（零 `auto-lang` 源码变更，`AV` 与 `A2R` 同源）。坐标统一 `line_1_unicode_scalar_col_1_utf8_byte`。
+- **`line_edit`（单事务撤销与字节保真）**：拒只读（`readonly`）、分页（`paged_unsupported`）与 `>= 52,428,800` B（`protected_large`）。支持 `toggle_comment`/`indent`/`outdent`/`move_up`/`move_down`/`duplicate_down`；多行选区末端在 `col == 0` 时不纳入末行；保留选区方向与混合缩进/CRLF/EOF 无换行。`toggle_comment`/`indent`/`outdent` 在单一 `start_change()..finish_change()` 事务内逐行原地编辑前缀以保持 `\r\n` 在单步撤销后完整复原；`move_up`/`move_down`/`duplicate_down` 经单次 `apply_span_edit` 提交。不调用 `mark_external_dirty()`。
+- **行注释语言启用规则**：`//` 仅对 `auto`/`rust`/`javascript`/`typescript` 启用，`#` 仅对 `python`/`ape:.py`/`toml`/`ape:.toml` 启用；纯文本、JSON、Markdown、大文件、只读/锁定与零标签下 `can_comment_active = false`，应用层拦截且宿主直接调用亦以 `comment_unsupported` 拒绝。
+- **`bracket_match`（只读跳转）**：支持 `()`、`[]`、`{}`；代码语言走 `mode: "syntax"` 跳过注释与字符串（含 Python 三引号、Rust 原始字符串与生命周期、JS 模板字符串），纯文本走 `mode: "text"` 回退。自动展开覆盖折叠并滚入视口，零脏态且经 `NavCaptureCurrent`/`NavCommitHistory("jump")` 接入统一导航历史栈。
+- **`fold_at_cursor`、`ActFold` 兼容与查找展开刷新**：`fold`/`unfold`/`toggle` 按 `FoldMap::innermost_region_containing(line)` 定位最内层区域且零脏态。`ActFold`（`view.fold` /「折叠切换」）改调 `fold_at_cursor(op: "toggle", allow_line2_fallback: true)` 保持既有测试兼容。`FindApplyResponse` 在活动文档且 `.fold_hidden > 0` 时刷新 `.fold_hidden`。
+- **Store 状态与队列化派发**：新增 `can_comment_active`、`struct_last_{status,code,mode,op}` 与 `StructOp(op str)`；`SyncByteMeta` 实时重算 `can_comment_active`。命令面板新增的 9 条命令经 `.nav_queued_action = "struct:<op>"` 入队由 `NavPendingTick` 消费（`let sop str = act.substr(7, act.len() - 7); store.StructOp(sop)`），避免 `PaletteInvoke` MIR 膨胀；`.StructOp` 内拒绝分支使用独立 `if st == "rejected"`（规避 `ace_source_prep.rs` `parse_block_form` 对 `} else if` 的整块未切分）。
