@@ -8,13 +8,13 @@
 |---|---|---|
 | M5 文件与文档可靠性 | 打开、修改、保存、关闭、重启，原件和草稿都有明确去向 | 已完成（[PLAN-034](../plans/archived/034-m5-document-safety.md)，三仓已合入） |
 | M6 日常文本编辑 | 用默认键位连续五个工作日处理日志、配置、笔记和源文件 | [035](../plans/archived/035-m6-find-replace.md)、[036](../plans/archived/036-m6-daily-editing.md) 与 [037](../plans/archived/037-m6-editing-performance.md) 均已合入归档；代码收口完成，五日试用待开展 |
-| M7 连续代码编辑 | 在多个文件与视图之间快速定位和修改代码 | [038](../plans/archived/038-m7-command-palette-quick-open.md)、[039](../plans/archived/039-m7-symbols-navigation-history.md) 均已合入归档；040～044 均为候选，优先 040 行编辑与代码结构操作 |
+| M7 连续代码编辑 | 在多个文件与视图之间快速定位和修改代码 | [038](../plans/archived/038-m7-command-palette-quick-open.md)、[039](../plans/archived/039-m7-symbols-navigation-history.md)、[040](../plans/archived/040-m7-line-editing-code-structure.md) 均已合入归档；041～044 均为候选，优先 041 共享文档与独立视图 |
 | M8 轻量工程工作台 | 在 AutoEdit 内完成一次真实 AutoLang 工程的修复和验证 | 依赖 M7 的导航、命令和版本规则，候选 |
 | M9 大文件与变更审阅 | 审查大体量文件或一批变更，逐块决定如何处理 | 复用 M5 保存、M7 性能基线和 M8 变更来源，候选 |
 
 ## 计划状态与执行顺序
 
-**035～039 均已合入归档，M6 代码收口完成、M7 前两项 038～039 已交付。** 五个工作日日常试用（含 V-12 物理微软拼音候选窗与高 DPI 人工核对）待开展；下一步可启动 M7 候选 `040`（行编辑与代码结构操作）。任何阶段一旦确认原稿或草稿丢失，立即按 P0 处理。
+**035～040 均已合入归档，M6 代码收口完成、M7 前三项 038～040 已交付。** 五个工作日日常试用（含 V-12 物理微软拼音候选窗与高 DPI 人工核对）待开展；下一步可启动 M7 候选 `041`（共享文档与独立视图）。任何阶段一旦确认原稿或草稿丢失，立即按 P0 处理。
 
 | 顺序 | 计划与状态 | 下一步及交接条件 |
 |---|---|---|
@@ -22,12 +22,13 @@
 | 2 · 已交付 | [037 性能](../plans/archived/037-m6-editing-performance.md) · 已归档，11/11 项完成 | 已合入（`auto-ui` `6b3cde565`、`auto-edit` `7e6ffbb`，`auto-lang` 无变更）；1 MiB 逐键复制 `2,097,177→175 B`（11,984×↓）、全文读取 `2→0`、`p95` 5/5 改善（`-32.62ms`），V-11 持续输入落盘与强杀恢复通过，15 套桌面回归全过。详见[交付报告](../reports/037-m6-editing-performance-report.md)与[复审报告](../reviews/037-m6-editing-performance-review.md) |
 | 3 · 已交付 | [038 命令面板与快速打开](../plans/archived/038-m7-command-palette-quick-open.md) · 已归档，10/10 项完成 | 三仓已合入（`auto-lang` `f6a74c21a8`、`auto-ui` `2896d12f4`、`auto-edit` `fe76f25`）；四格 M7 矩阵各 5/5、`av/merged full` 8/8、M5/M6 回归与 `check_full_read` 全绿。详见[交付报告](../reports/038-m7-command-palette-quick-open-report.md)与[复审报告](../reviews/038-m7-command-palette-quick-open-review.md) |
 | 4 · 已交付 | [039 当前文件符号与导航历史](../plans/archived/039-m7-symbols-navigation-history.md) · 已归档，10/10 项完成 | 两仓已合入（`auto-ui` `a6c0d8753`、`auto-edit` `05c85bd`，`auto-lang` `abffd3a0fc` 零变更）；五格 M7 矩阵 27/27、5 套回归 27/27、`auto-ui-runtime` nextest 126/126 与 `check_full_read` 全绿。详见[交付报告](../reports/039-m7-symbols-navigation-history-report.md)与[复审报告](../reviews/039-m7-symbols-navigation-history-review.md) |
+| 5 · 已交付 | [040 行编辑与代码结构操作](../plans/archived/040-m7-line-editing-code-structure.md) · 已归档，10/10 项完成 | 两仓已合入（`auto-ui` `4ef403946`、`auto-edit` `d4ba287`，`auto-lang` `abffd3a0fc` 零变更）；五格 M7 矩阵 27/27、6 套回归 32/32、nextest `132/132`+`58/58` 与 `check_full_read` 全绿。详见[交付报告](../reports/040-m7-line-editing-code-structure-report.md)与[复审报告](../reviews/040-m7-line-editing-code-structure-review.md) |
 | 并行 | M6 五日试用 · 待开始 | 基于 036 主线交付即可开始记录（含 V-12 物理微软拼音候选窗与高 DPI 人工核对），037 合入后复测受影响场景。035～037 验收与试用均通过才结束 M6 |
-| 5 · 后续 | 040～044 → M8 → M9 · 候选 | M7 下一步评估 040（行编辑与代码结构操作），041 可提前验证共享文档风险。连续编码验收后推进工程工作台，再扩展大文件与变更审阅 |
+| 6 · 后续 | 041～044 → M8 → M9 · 候选 | M7 下一步评估 041（共享文档与独立视图），先用最小双视图样例验证生命周期与撤销共享。连续编码验收后推进工程工作台，再扩展大文件与变更审阅 |
 
 **暂停**　[029 版本化审阅](../plans/029-l1-versioned-review.md) 保留 T-01（1/7）。其生命周期字段仍为 `executing`，以人工暂停记录为准。实现、准备和上游立项都不排期，迁移完成或进入 M9 均不自动恢复。
 
-**已归档**　[001～028、030～039](../plans/archived/) 共 39 份，历史上两份 033 保留原编号。最近交付的 [034 文档保护](../plans/archived/034-m5-document-safety.md) 为 12/12，[035 查找替换](../plans/archived/035-m6-find-replace.md) 为 11/11，[036 日常编辑](../plans/archived/036-m6-daily-editing.md) 为 11/11，[037 性能](../plans/archived/037-m6-editing-performance.md) 为 11/11，[038 命令面板与快速打开](../plans/archived/038-m7-command-palette-quick-open.md) 为 10/10，[039 当前文件符号与导航历史](../plans/archived/039-m7-symbols-navigation-history.md) 为 10/10，均已合入主线。工作量估算见[评估 §1](003-readiness-assessment.md)。
+**已归档**　[001～028、030～040](../plans/archived/) 共 40 份，历史上两份 033 保留原编号。最近交付的 [034 文档保护](../plans/archived/034-m5-document-safety.md) 为 12/12，[035 查找替换](../plans/archived/035-m6-find-replace.md) 为 11/11，[036 日常编辑](../plans/archived/036-m6-daily-editing.md) 为 11/11，[037 性能](../plans/archived/037-m6-editing-performance.md) 为 11/11，[038 命令面板与快速打开](../plans/archived/038-m7-command-palette-quick-open.md) 为 10/10，[039 当前文件符号与导航历史](../plans/archived/039-m7-symbols-navigation-history.md) 为 10/10，[040 行编辑与代码结构操作](../plans/archived/040-m7-line-editing-code-structure.md) 为 10/10，均已合入主线。工作量估算见[评估 §1](003-readiness-assessment.md)。
 
 ## M5 · 文件与文档可靠性
 
@@ -64,13 +65,13 @@
 
 **目标**是用键盘找到文件和函数，改动多处代码，在两个位置对照检查，撤销一批修改后继续工作。优先打通第一条路径，先做命令面板和快速打开，再接符号导航。分屏先验证同一文档能否安全地由两个视图使用。
 
-以下 038～044 是 **7 个候选项的讨论编号**，不占用三仓计划号，不代表已立项或承诺排期。正式立项前按 M6 最终交付和各仓在途工作重新核对。候选 038 优先，041 的文档共享风险宜提前用独立样例验证。
+以下 038～044 是 **7 个候选项的讨论编号**，不占用三仓计划号，不代表已立项或承诺排期。正式立项前按 M6 最终交付和各仓在途工作重新核对。038～040 已交付，下一步 041 优先验证共享文档生命周期风险。
 
 | 候选 | 可独立验收的结果 | 主要依赖 |
 |---|---|---|
 | [038 命令面板与快速打开](../plans/archived/038-m7-command-palette-quick-open.md)（已交付） | 不展开文件树就能找到文件并执行命令 | 036 键位、焦点和统一激活 |
 | [039 当前文件符号与导航历史](../plans/archived/039-m7-symbols-navigation-history.md)（已交付） | 从 A 跳到 B 的函数，再准确退回 A | 038 的列表交互、035 的坐标与定位 |
-| 040 行编辑与代码结构操作 | 用键盘改动一组代码行并按光标折叠 | 036 缩进与语言、038 命令入口 |
+| [040 行编辑与代码结构操作](../plans/archived/040-m7-line-editing-code-structure.md)（已交付） | 用键盘改动一组代码行并按光标折叠 | 036 缩进与语言、038 命令入口 |
 | 041 共享文档与独立视图 | 用两个最小视图验证同一正文、同一撤销历史 | 034 文档寿命、035 查找状态、036 标签身份、037 基线 |
 | 042 多光标与矩形选区 | 一次改动多处并一次撤销 | 035 匹配、040 行命令、041 视图状态 |
 | 043 双栏编辑与会话恢复 | 并排编辑、切焦点、关闭与重开 | 036 关闭流程、039 导航、041 共享文档，联验接入 042 |
@@ -84,11 +85,9 @@
 
 已按两仓合入交付（`auto-ui` `a6c0d8753`、`auto-edit` `05c85bd`；`auto-lang` `abffd3a0fc` 零变更）。交付 `Ctrl+Shift+O` 当前文件符号跳转（APE 大纲优先、内置结构提取兜底、嵌套与同名消歧、折叠自动展开、修订重定位与已删除拒绝）、统一坐标单位 `line_1_unicode_scalar_col_1_utf8_byte`、以及串联 7 个显式跳转入口的前进/后退历史栈（`Alt+ArrowLeft` / `Alt+ArrowRight`，上限各 100）。修复 `EditorKey::Enter` 未递增文档修订、拆分互斥条件挂载的 `PaletteInvoke`/`PaletteInvokeNav` 消除 ~17s 首帧懒编译停顿，并同步提交符号跳转历史。五格 M7 矩阵 27/27、5 套回归 27/27、`auto-ui-runtime` nextest 126/126 与 `check_full_read` 全绿。详见[复审报告](../reviews/039-m7-symbols-navigation-history-review.md)与[交付报告](../reports/039-m7-symbols-navigation-history-report.md)。
 
-### 候选 040 · 行编辑与代码结构操作
+### [PLAN-040 · 行编辑与代码结构操作](../plans/archived/040-m7-line-editing-code-structure.md)（已完成并归档）
 
-- **auto-edit** 注册行注释切换、缩进与反缩进、上下移动行、复制行、括号匹配与跳转、按光标折叠和展开。复用 036 已选语言、Tab 与空格策略。语言没有可靠注释规则时明确禁用相应命令。
-- **auto-ui** 对选中逻辑行一次提交，保留选区方向和光标。复用[现有折叠区域](../specs/modules/ape-syntax-fold-decor.md#L17)，从固定行或首个区域改为光标所在的最内层区域。有语法信息时跳过字符串与注释内的括号，缺失时明确按文本匹配。**auto-lang** 复用受检编辑、折叠和定位操作，按需补范围或批量命令，保持 AV 与 A2R 一致。
-- **候选验收**  对含嵌套块、空行、混合缩进、CRLF 和末尾无换行的文件执行行命令。每个修改可一次撤销，选区末端在下一行行首时不多改一行。括号跳转和折叠不置脏，035 查找可揭示隐藏命中。
+已按两仓合入交付（`auto-ui` `4ef403946`、`auto-edit` `d4ba287`；`auto-lang` `abffd3a0fc` 零变更）。交付 9 项键盘可达命令（`Ctrl+/` 行注释、`Ctrl+]`/`Ctrl+[` 缩进与反缩进、`Alt+ArrowUp`/`Alt+ArrowDown` 移动行、`Alt+Shift+ArrowDown` 向下复制行、`Ctrl+Shift+\` 语法感知括号跳转、`Ctrl+Shift+[`/`Ctrl+Shift+]` 按光标最内层折叠与展开），兼容旧 `ActFold` 并在查找命中隐藏块时刷新 `fold_hidden`。修复 `ace_actions.rs` 反斜杠转义解析并拆分 `StructOp` 内 `} else if` 规避 `ace_source_prep.rs` 吞没多行块。五格 M7 矩阵 27/27、6 套回归 32/32、nextest `132/132`+`58/58` 与 `check_full_read` 全绿。详见[复审报告](../reviews/040-m7-line-editing-code-structure-review.md)与[交付报告](../reports/040-m7-line-editing-code-structure-report.md)。
 
 ### 候选 041 · 共享文档与独立视图
 

@@ -1,12 +1,12 @@
 ---
 plan_id: PLAN-040
-status: reviewed
+status: archived
 feature_name: M7 行编辑与代码结构操作
 author: [Antigravity]
 created_at: 2026-12-27
 updated_at: 2026-12-27
 plan_revision: 1
-current_step: 9
+current_step: 10
 total_steps: 10
 supersedes_spec_components:
   - docs/specs/modules/actions-dsl.md
@@ -53,7 +53,7 @@ AutoLang / AutoUI、`code_editor_search`（`auto.widget.editor.search.v1`）、`
 
 ## 4. 需求分析与背景调查
 
-- **路线图来源**：[004-m5-m9-roadmap.md](../strategy/004-m5-m9-roadmap.md)「候选 040 · 行编辑与代码结构操作」。
+- **路线图来源**：[004-m5-m9-roadmap.md](../../strategy/004-m5-m9-roadmap.md)「候选 040 · 行编辑与代码结构操作」。
 - **起始基线**：`auto-edit main @ 6cfd89c`、`auto-ui master @ a6c0d8753`、`auto-lang master @ abffd3a0fc`（`auto-down @ ec81459`、`auto-parser @ 1f0973b`、`auto-web @ f5ea253`）。
 - **既有复用**：
   - `code_editor/core/search.rs::apply_span_edit` 已实现单撤销组 span splice 与 Rope 字节直更。
@@ -114,8 +114,8 @@ AutoLang / AutoUI、`code_editor_search`（`auto.widget.editor.search.v1`）、`
 | AC-06 | work | 括号跳转接入统一导航历史栈；命令面板经队列派发零 MIR 膨胀 | V-03 (`nav_back=2`、`Alt+ArrowLeft` 准确回退) + V-07 (`struct:<op>` 队列，36.038s) | 通过 |
 | AC-07 | work | 无可靠注释规则语言、大文件、只读与零标签明确禁用并拒绝 `toggle_comment` | V-05 (plain/json `can_comment_active=False` + `comment_unsupported` 拒绝) + V-06 (Python `#`) | 通过 |
 | AC-08 | work | `av`/`rs` × `merged`/`split` 四格通过、`av/merged full` 全过、M5/M6/038/039 无回归、`check_full_read` green | nextest 132/132 (9.712s) + `ace-bridge,ape-av` 58/58 (3.014s)；矩阵 5/5+5/5+7/7+5/5+5/5；回归 5/5+5/5+5/5+5/5+6/6+6/6；`check_full_read` green | 通过 |
-| AC-09 | review | 独立复核 AC-01～AC-08、SD-01～SD-02 与两仓 diff（零调试残留） | [040-m7-line-editing-code-structure-review.md](../reviews/040-m7-line-editing-code-structure-review.md) (`pass`) | 通过 |
-| AC-10 | merge | 合入主线、报告、路线图计数→40、归档、链接与守卫清理 | 合入提交与清理回执 | 待合入 |
+| AC-09 | review | 独立复核 AC-01～AC-08、SD-01～SD-02 与两仓 diff（零调试残留） | [040-m7-line-editing-code-structure-review.md](../../reviews/040-m7-line-editing-code-structure-review.md) (`pass`) | 通过 |
+| AC-10 | merge | 合入主线、报告、路线图计数→40、归档、链接与守卫清理 | `auto-ui @ 4ef403946`、`auto-edit @ d4ba287` + [交付报告](../../reports/040-m7-line-editing-code-structure-report.md)；`edit-040` 六仓守卫清理 | 通过 |
 
 ## 8. 执行步骤
 
@@ -128,7 +128,7 @@ AutoLang / AutoUI、`code_editor_search`（`auto.widget.editor.search.v1`）、`
 - [x] T-07 · work · 回归 · `check_full_read` green、PLAN-039 `av/rs` (5/5, 5/5)、PLAN-038 `av` (5/5)、M6 `daily`/`find` (5/5, 6/6)、M5 `safety` (6/6, 1117.7s)
 - [x] T-08 · work · 更新规范增量 SD-01～SD-02 与计划实测证据
 - [x] T-09 · review · 独立复审与文档核验，产 `docs/reviews/040-m7-line-editing-code-structure-review.md`
-- [ ] T-10 · merge · `--ff-only` 合入、报告、路线图更新（归档计数→40）、归档与 `wt-guard` 清理
+- [x] T-10 · merge · `--ff-only` 合入、报告、路线图更新（归档计数→40）、归档与 `wt-guard` 清理
 
 ## 9. 复审记录
 
@@ -136,7 +136,8 @@ AutoLang / AutoUI、`code_editor_search`（`auto.widget.editor.search.v1`）、`
 |---|---|---|---|---|---|
 | 2026-12-27 | new | PLAN-040 r1 | pass | work | 依据路线图候选 040 与用户“继续”指令立项；`D:` 可用 38.16 GB，已建立 `edit-040` 六仓隔离工作树后进入执行。 |
 | 2026-12-27 | work | PLAN-040 r1 | pass | review | 实现提交：`auto-ui @ 35dbb5e15` + `4ef403946`（base `a6c0d8753`）、`auto-edit @ 68c14f9`（base `6cfd89c`）、`auto-lang` detached `abffd3a0fc`（零改动）。修复项：①`editor_store.at` `.StructOp` 内 `} else if st == "rejected"` 拆为独立 `if`（规避 `ace_source_prep.rs::parse_block_form` 整块吞没）；②`ace_actions.rs` 补 `\\`/`\"` 反转义并刷新 `avcache`；③`m7_line_editing_structure.py` 补 `CaseResult` 字段、V-01 撤销轮询与 V-07 `palette_query` 稳定等待。证据：`av/merged core` 5/5、`rs/merged core` 5/5、`av/merged full` 7/7、`av/split core` 5/5、`rs/split core` 5/5；回归 5/5+5/5+5/5+5/5+6/6+6/6；`check_full_read` green。 |
-| 2026-12-27 | review | PLAN-040 r1 | pass | merge | 复审 `final pass`，绑定 `auto-ui @ 4ef403946`、`auto-edit @ 68c14f9`（docs `1354b86`）；零调试残留、零 `mark_external_dirty`、AC-01～AC-08 与 SD-01～SD-02 全核通过。详见 [040-m7-line-editing-code-structure-review.md](../reviews/040-m7-line-editing-code-structure-review.md)。 |
+| 2026-12-27 | review | PLAN-040 r1 | pass | merge | 复审 `final pass`，绑定 `auto-ui @ 4ef403946`、`auto-edit @ 68c14f9`（docs `1354b86`）；零调试残留、零 `mark_external_dirty`、AC-01～AC-08 与 SD-01～SD-02 全核通过。详见 [040-m7-line-editing-code-structure-review.md](../../reviews/040-m7-line-editing-code-structure-review.md)。 |
+| 2026-12-27 | merge | PLAN-040 r1 | pass | done | `--ff-only` 合入 `auto-ui master @ 4ef403946`、`auto-edit main @ d4ba287`（未推送）；已产报告、更新路线图（归档计数→40）、`git mv` 归档并通过链接与 `wt-guard.ps1` 清理回执（保留 `plan-artifacts/plan-040/{auto-forge,auto-os-config,auto-term}` 与 `edit-029`）。详见 [040-m7-line-editing-code-structure-report.md](../../reports/040-m7-line-editing-code-structure-report.md)。 |
 
 ## 10. 待澄清事项
 
