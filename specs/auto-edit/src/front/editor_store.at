@@ -517,6 +517,12 @@ store EditorStore {
         var nav_pending_json str = ""
         var nav_queued bool = false
         var nav_queued_action str = ""
+        // PLAN-040: line editing & code structure status.
+        var can_comment_active bool = false
+        var struct_last_status str = ""
+        var struct_last_code str = ""
+        var struct_last_mode str = ""
+        var struct_last_op str = ""
         // PLAN-011 T-02: diff 视图状态面（SD-01 契约）。diff_open=根视图
         // 全幅态开关（tabs 编辑区条件替换，tab 集零扰动）；diff_rows=
         // 渲染就绪显示行（d_lo/d_ro=字符串行号，缺席侧 ""——视图零条件
@@ -908,6 +914,8 @@ store EditorStore {
         // PLAN-039: Current-file symbols & unified navigation history.
         PaletteOpenSymbols, NavCaptureCurrent, NavCommitHistory(str),
         NavExecuteJump, NavPendingTick, NavBack, NavForward,
+        // PLAN-040: Line editing & code structure operations.
+        StructOp(str),
     }
 
     on {
@@ -1308,6 +1316,13 @@ store EditorStore {
                 }
             }
             .can_edit_active = ce
+            var cc bool = false
+            if ce && !.big_active {
+                if .lang_active == "auto" || .lang_active == "rust" || .lang_active == "javascript" || .lang_active == "typescript" || .lang_active == "python" || .lang_active == "ape:.py" || .lang_active == "toml" || .lang_active == "ape:.toml" {
+                    cc = true
+                }
+            }
+            .can_comment_active = cc
             var cs bool = false
             if .tab_count > 0 {
                 if .active_tab_kind == "file" {
@@ -1516,10 +1531,33 @@ store EditorStore {
         .TabActivate(i) -> {
             store.ActivateAt(i)
         }
-        // Plan 428: 切换激活编辑器第 2 行 fn 块的折叠态并读回隐藏行数。
+        // Plan 428 + PLAN-040: 按光标最内层区域折叠切换（空行/第 1 行保留旧第 2 行回退兼容）。
         .ActFold -> {
-            code_editor_fold_toggle(.active_key, 2)
-            .fold_hidden = code_editor_fold_hidden_count(.active_key)
+            if .tab_count > 0 && .tab >= 0 && .tab < .tabs.len() && .tabs[.tab].kind == "file" && .tabs[.tab].loaded {
+                let key str = .tabs[.tab].key
+                let doc_id int = .tabs[.tab].doc_id
+                let gen int = .tabs[.tab].gen
+                .find_req_seq = .find_req_seq + 1
+                let reqid int = .find_req_seq
+                let req str = "{\"v\":1,\"action\":\"fold_at_cursor\",\"request_id\":" + reqid.str() + ",\"doc_id\":" + doc_id.str() + ",\"gen\":" + gen.str() + ",\"op\":\"toggle\",\"allow_line2_fallback\":true}"
+                let raw str = code_editor_search(key, req)
+                if raw != "" {
+                    let v = json.to_value(raw)
+                    .struct_last_op = "toggle"
+                    .struct_last_status = v.status ?? ""
+                    .struct_last_code = v.code ?? ""
+                    .fold_hidden = v.fold_hidden ?? code_editor_fold_hidden_count(key)
+                    if (v.status ?? "") == "ok" {
+                        .line = v.cursor_line ?? .line
+                        .col = v.cursor_col ?? .col
+                        .tabs[.tab].cline = .line
+                        .tabs[.tab].ccol = .col
+                    }
+                }
+            } else {
+                code_editor_fold_toggle(.active_key, 2)
+                .fold_hidden = code_editor_fold_hidden_count(.active_key)
+            }
             .console = console_lines()
         }
         .SrcChanged(i) -> {
@@ -2597,6 +2635,9 @@ store EditorStore {
                         .sel = v.sel_len ?? .sel
                         .tabs[.tab].cline = .line
                         .tabs[.tab].ccol = .col
+                        if .fold_hidden > 0 {
+                            .fold_hidden = code_editor_fold_hidden_count(.tabs[.tab].key)
+                        }
                     }
                     if status == "rejected" {
                         .find_error = msg
@@ -6825,6 +6866,7 @@ store EditorStore {
             let can_diff_nav bool = .diff_open
             let can_back bool = .nav_back_count > 0
             let can_fwd bool = .nav_forward_count > 0
+            let can_comment bool = .can_comment_active
             var items = [
                 {id: "file.new", label: "新建文件", groupId: "file", groupLabel: "文件", keywords: ["new", "untitled", "新建", "空文件"], shortcut: "Ctrl+N", disabled: false, icon: "file-plus"},
                 {id: "file.open", label: "打开文件…", groupId: "file", groupLabel: "文件", keywords: ["open", "file", "打开"], shortcut: "Ctrl+O", disabled: false, icon: "folder-open"},
@@ -6842,6 +6884,13 @@ store EditorStore {
                 {id: "edit.copy", label: "复制", groupId: "edit", groupLabel: "编辑", keywords: ["copy", "复制"], shortcut: "", disabled: !has_tab, icon: "copy"},
                 {id: "edit.paste", label: "粘贴", groupId: "edit", groupLabel: "编辑", keywords: ["paste", "粘贴"], shortcut: "", disabled: !can_edit, icon: "clipboard"},
                 {id: "edit.select-all", label: "全选", groupId: "edit", groupLabel: "编辑", keywords: ["select all", "全选"], shortcut: "Ctrl+A", disabled: !has_tab, icon: ""},
+                {id: "edit.toggle-comment", label: "切换行注释", groupId: "edit", groupLabel: "编辑", keywords: ["comment", "toggle comment", "注释", "行注释"], shortcut: "Ctrl+/", disabled: !can_comment, icon: ""},
+                {id: "edit.indent-lines", label: "增加缩进", groupId: "edit", groupLabel: "编辑", keywords: ["indent", "tab", "缩进", "增加缩进"], shortcut: "Ctrl+]", disabled: !can_full_edit, icon: ""},
+                {id: "edit.outdent-lines", label: "减少缩进", groupId: "edit", groupLabel: "编辑", keywords: ["outdent", "unindent", "反缩进", "减少缩进"], shortcut: "Ctrl+[", disabled: !can_full_edit, icon: ""},
+                {id: "edit.move-lines-up", label: "上移行", groupId: "edit", groupLabel: "编辑", keywords: ["move line up", "上移", "上移行"], shortcut: "Alt+ArrowUp", disabled: !can_full_edit, icon: ""},
+                {id: "edit.move-lines-down", label: "下移行", groupId: "edit", groupLabel: "编辑", keywords: ["move line down", "下移", "下移行"], shortcut: "Alt+ArrowDown", disabled: !can_full_edit, icon: ""},
+                {id: "edit.duplicate-lines-down", label: "向下复制行", groupId: "edit", groupLabel: "编辑", keywords: ["duplicate line", "copy line", "复制行", "向下复制"], shortcut: "Alt+Shift+ArrowDown", disabled: !can_full_edit, icon: ""},
+                {id: "edit.goto-bracket", label: "跳转到匹配括号", groupId: "search", groupLabel: "查找与导航", keywords: ["bracket", "match bracket", "括号", "匹配括号"], shortcut: "Ctrl+Shift+\\", disabled: !has_tab, icon: ""},
                 {id: "edit.eol-lf", label: "行尾转为 LF (Unix)", groupId: "edit", groupLabel: "编辑", keywords: ["eol", "lf", "unix", "行尾"], shortcut: "", disabled: !can_full_edit, icon: ""},
                 {id: "edit.eol-crlf", label: "行尾转为 CRLF (Windows)", groupId: "edit", groupLabel: "编辑", keywords: ["eol", "crlf", "windows", "行尾"], shortcut: "", disabled: !can_full_edit, icon: ""},
                 {id: "edit.eol-cr", label: "行尾转为 CR (Mac)", groupId: "edit", groupLabel: "编辑", keywords: ["eol", "cr", "mac", "行尾"], shortcut: "", disabled: !can_full_edit, icon: ""},
@@ -6861,6 +6910,8 @@ store EditorStore {
                 {id: "view.toggle-whitespace", label: "切换空白标记", groupId: "view", groupLabel: "视图", keywords: ["whitespace", "空白", "空格"], shortcut: "", disabled: false, icon: ""},
                 {id: "view.console", label: "切换 Console", groupId: "view", groupLabel: "视图", keywords: ["console", "terminal", "控制台"], shortcut: "Ctrl+J", disabled: false, icon: "terminal"},
                 {id: "view.fold", label: "折叠切换", groupId: "view", groupLabel: "视图", keywords: ["fold", "折叠"], shortcut: "", disabled: !has_tab, icon: ""},
+                {id: "view.fold-at-cursor", label: "折叠当前块", groupId: "view", groupLabel: "视图", keywords: ["fold", "fold block", "折叠当前", "折叠块"], shortcut: "Ctrl+Shift+[", disabled: !has_tab, icon: ""},
+                {id: "view.unfold-at-cursor", label: "展开当前块", groupId: "view", groupLabel: "视图", keywords: ["unfold", "expand", "展开当前", "展开块"], shortcut: "Ctrl+Shift+]", disabled: !has_tab, icon: ""},
                 {id: "view.tab-next", label: "下一标签", groupId: "view", groupLabel: "视图", keywords: ["next tab", "下一标签"], shortcut: "Ctrl+Tab", disabled: !can_multi, icon: ""},
                 {id: "view.tab-prev", label: "上一标签", groupId: "view", groupLabel: "视图", keywords: ["prev tab", "上一标签"], shortcut: "Ctrl+Shift+Tab", disabled: !can_multi, icon: ""},
                 {id: "view.switch-tab", label: "切换标签", groupId: "view", groupLabel: "视图", keywords: ["switch tab", "切换标签"], shortcut: "Ctrl+D", disabled: !can_multi, icon: ""},
@@ -7101,6 +7152,42 @@ store EditorStore {
             else if cmd_id == "view.toggle-whitespace" { store.PrefToggleWhitespace() }
             else if cmd_id == "view.console" { store.ActConsole() }
             else if cmd_id == "view.fold" { store.ActFold() }
+            else if cmd_id == "edit.toggle-comment" {
+                .nav_queued_action = "struct:toggle_comment"
+                .nav_queued = true
+            }
+            else if cmd_id == "edit.indent-lines" {
+                .nav_queued_action = "struct:indent"
+                .nav_queued = true
+            }
+            else if cmd_id == "edit.outdent-lines" {
+                .nav_queued_action = "struct:outdent"
+                .nav_queued = true
+            }
+            else if cmd_id == "edit.move-lines-up" {
+                .nav_queued_action = "struct:move_up"
+                .nav_queued = true
+            }
+            else if cmd_id == "edit.move-lines-down" {
+                .nav_queued_action = "struct:move_down"
+                .nav_queued = true
+            }
+            else if cmd_id == "edit.duplicate-lines-down" {
+                .nav_queued_action = "struct:duplicate_down"
+                .nav_queued = true
+            }
+            else if cmd_id == "edit.goto-bracket" {
+                .nav_queued_action = "struct:bracket_match"
+                .nav_queued = true
+            }
+            else if cmd_id == "view.fold-at-cursor" {
+                .nav_queued_action = "struct:fold"
+                .nav_queued = true
+            }
+            else if cmd_id == "view.unfold-at-cursor" {
+                .nav_queued_action = "struct:unfold"
+                .nav_queued = true
+            }
             else if cmd_id == "view.tab-next" { store.TabNext() }
             else if cmd_id == "view.tab-prev" { store.TabPrev() }
             else if cmd_id == "view.switch-tab" { store.ActSwitchTab() }
@@ -7138,7 +7225,9 @@ store EditorStore {
                 var allowed bool = false
                 if cmd_id == "file.new" || cmd_id == "file.open" || cmd_id == "file.quick-open" || cmd_id == "file.quit" || cmd_id == "search.find-in-files" || cmd_id == "view.toggle-wrap" || cmd_id == "view.toggle-line-numbers" || cmd_id == "view.toggle-whitespace" || cmd_id == "view.console" || cmd_id == "diff.compare" {
                     allowed = true
-                } else if (cmd_id == "file.save" || cmd_id == "file.save-as" || cmd_id == "file.close-tab" || cmd_id == "edit.copy" || cmd_id == "edit.select-all" || cmd_id == "edit.find" || cmd_id == "edit.find-next" || cmd_id == "edit.find-prev" || cmd_id == "edit.goto-line" || cmd_id == "edit.goto-symbol" || cmd_id == "view.fold") && has_tab {
+                } else if (cmd_id == "file.save" || cmd_id == "file.save-as" || cmd_id == "file.close-tab" || cmd_id == "edit.copy" || cmd_id == "edit.select-all" || cmd_id == "edit.find" || cmd_id == "edit.find-next" || cmd_id == "edit.find-prev" || cmd_id == "edit.goto-line" || cmd_id == "edit.goto-symbol" || cmd_id == "edit.goto-bracket" || cmd_id == "view.fold" || cmd_id == "view.fold-at-cursor" || cmd_id == "view.unfold-at-cursor") && has_tab {
+                    allowed = true
+                } else if cmd_id == "edit.toggle-comment" && .can_comment_active {
                     allowed = true
                 } else if cmd_id == "nav.back" && .nav_back_count > 0 {
                     allowed = true
@@ -7148,7 +7237,7 @@ store EditorStore {
                     allowed = true
                 } else if (cmd_id == "edit.undo" || cmd_id == "edit.redo" || cmd_id == "edit.cut" || cmd_id == "edit.paste") && can_edit {
                     allowed = true
-                } else if (cmd_id == "edit.replace" || cmd_id == "edit.eol-lf" || cmd_id == "edit.eol-crlf" || cmd_id == "edit.eol-cr") && can_full_edit {
+                } else if (cmd_id == "edit.replace" || cmd_id == "edit.eol-lf" || cmd_id == "edit.eol-crlf" || cmd_id == "edit.eol-cr" || cmd_id == "edit.indent-lines" || cmd_id == "edit.outdent-lines" || cmd_id == "edit.move-lines-up" || cmd_id == "edit.move-lines-down" || cmd_id == "edit.duplicate-lines-down") && can_full_edit {
                     allowed = true
                 } else if cmd_id == "view.reopen-closed" && can_reopen {
                     allowed = true
@@ -7748,6 +7837,9 @@ store EditorStore {
                     store.NavBack()
                 } else if act == "forward" {
                     store.NavForward()
+                } else if act.starts_with("struct:") {
+                    let sop str = act.substr(7, act.len() - 7)
+                    store.StructOp(sop)
                 }
             }
             if !.nav_pending_active {
@@ -7853,6 +7945,139 @@ store EditorStore {
             .nav_forward_count = next_fwd.len()
             .nav_req_json = nav_req_pack("forward", target.path ?? "", target.line ?? 1, target.col ?? 1, target.scroll_line ?? -1, target.rev ?? 0, false, target.anchor_text ?? "", "", true)
             store.NavExecuteJump()
+            .console = console_lines()
+        }
+
+        // ---- PLAN-040: Line editing, bracket matching & cursor-scoped folding ----
+        .StructOp(op str) -> {
+            .struct_last_op = op
+            .struct_last_status = ""
+            .struct_last_code = ""
+            .struct_last_mode = ""
+            if .tab_count <= 0 || .tab < 0 || .tab >= .tabs.len() || .tabs[.tab].kind != "file" || !.tabs[.tab].loaded {
+                .struct_last_status = "rejected"
+                .struct_last_code = "no_ready_document"
+                return
+            }
+            let key str = .tabs[.tab].key
+            let doc_id int = .tabs[.tab].doc_id
+            let gen int = .tabs[.tab].gen
+            if op == "bracket_match" {
+                store.NavCaptureCurrent()
+                .find_req_seq = .find_req_seq + 1
+                let reqid int = .find_req_seq
+                let req str = "{\"v\":1,\"action\":\"bracket_match\",\"request_id\":" + reqid.str() + ",\"doc_id\":" + doc_id.str() + ",\"gen\":" + gen.str() + ",\"lang\":\"" + json_escape(.lang_active) + "\",\"jump\":true}"
+                let raw str = code_editor_search(key, req)
+                if raw != "" {
+                    let v = json.to_value(raw)
+                    let st str = v.status ?? ""
+                    let found bool = (v.found ?? false) == true
+                    .struct_last_status = st
+                    .struct_last_code = v.code ?? ""
+                    .struct_last_mode = v.mode ?? ""
+                    if st == "ok" && found {
+                        let nl int = v.cursor_line ?? .line
+                        let nc int = v.cursor_col ?? .col
+                        var moved bool = true
+                        if .nav_cap_json != "" {
+                            let cv = json.to_value(.nav_cap_json)
+                            let cl int = cv.line ?? 0
+                            let cc int = cv.col ?? 0
+                            moved = (nl != cl || nc != cc)
+                        }
+                        .line = nl
+                        .col = nc
+                        .sel = v.sel_len ?? 0
+                        .tabs[.tab].cline = nl
+                        .tabs[.tab].ccol = nc
+                        let unfolded_now bool = (v.unfolded ?? false) == true
+                        .nav_last_unfolded = unfolded_now
+                        if unfolded_now {
+                            .fold_hidden = code_editor_fold_hidden_count(key)
+                        }
+                        if moved {
+                            store.NavCommitHistory("jump")
+                        }
+                    }
+                }
+                .console = console_lines()
+                return
+            }
+            if op == "fold" || op == "unfold" {
+                .find_req_seq = .find_req_seq + 1
+                let reqid int = .find_req_seq
+                let req str = "{\"v\":1,\"action\":\"fold_at_cursor\",\"request_id\":" + reqid.str() + ",\"doc_id\":" + doc_id.str() + ",\"gen\":" + gen.str() + ",\"op\":\"" + json_escape(op) + "\"}"
+                let raw str = code_editor_search(key, req)
+                if raw != "" {
+                    let v = json.to_value(raw)
+                    .struct_last_status = v.status ?? ""
+                    .struct_last_code = v.code ?? ""
+                    .fold_hidden = v.fold_hidden ?? code_editor_fold_hidden_count(key)
+                    if (v.status ?? "") == "ok" {
+                        .line = v.cursor_line ?? .line
+                        .col = v.cursor_col ?? .col
+                        .tabs[.tab].cline = .line
+                        .tabs[.tab].ccol = .col
+                    }
+                }
+                .console = console_lines()
+                return
+            }
+            // Mutating line edits
+            if .tabs[.tab].big {
+                .struct_last_status = "rejected"
+                .struct_last_code = "big_file_blocked"
+                .big_hint = "大文件：行编辑已拦截"
+                console_log("struct: blocked (big file)")
+                .console = console_lines()
+                return
+            }
+            if .tabs[.tab].readonly || .tabs[.tab].state != "ready" {
+                .struct_last_status = "rejected"
+                .struct_last_code = "readonly"
+                console_log("struct: blocked (readonly/not ready)")
+                .console = console_lines()
+                return
+            }
+            if op == "toggle_comment" && !.can_comment_active {
+                .struct_last_status = "rejected"
+                .struct_last_code = "comment_unsupported"
+                console_log("struct: 当前语言不支持行注释")
+                .console = console_lines()
+                return
+            }
+            .find_req_seq = .find_req_seq + 1
+            let reqid int = .find_req_seq
+            let req str = "{\"v\":1,\"action\":\"line_edit\",\"request_id\":" + reqid.str() + ",\"doc_id\":" + doc_id.str() + ",\"gen\":" + gen.str() + ",\"op\":\"" + json_escape(op) + "\",\"lang\":\"" + json_escape(.lang_active) + "\",\"insert_spaces\":" + jbool(.pref_insert_spaces) + ",\"tab_width\":" + .pref_tab_width.str() + "}"
+            let raw str = code_editor_search(key, req)
+            if raw != "" {
+                let v = json.to_value(raw)
+                let st str = v.status ?? ""
+                let changed bool = (v.changed ?? false) == true
+                .struct_last_status = st
+                .struct_last_code = v.code ?? ""
+                if st == "ok" && changed {
+                    code_editor_delta(key)
+                    .edits = .edits + 1
+                    .startup_blank_key = ""
+                    .tabs[.tab].dirty = true
+                    .tabs[.tab].draft_pending = true
+                    if !.draft_dirty_any {
+                        .draft_tick = 2
+                    }
+                    .draft_dirty_any = true
+                    .line = v.cursor_line ?? .line
+                    .col = v.cursor_col ?? .col
+                    .sel = v.sel_len ?? 0
+                    .tabs[.tab].cline = .line
+                    .tabs[.tab].ccol = .col
+                    store.DiffBufLiveMark(.tab)
+                    store.ApeDocDidChange()
+                }
+                if st == "rejected" {
+                    console_log("struct: rejected (" + .struct_last_code + ")")
+                }
+            }
             .console = console_lines()
         }
     }

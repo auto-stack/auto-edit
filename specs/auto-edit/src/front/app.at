@@ -58,6 +58,14 @@ widget App {
         action (id: "edit.copy",       handler: .ActCopy,       title: "复制",   icon: "copy")
         action (id: "edit.paste",      handler: .ActPaste,      title: "粘贴",   icon: "clipboard")
         action (id: "edit.select-all", handler: .ActSelectAll,  title: "全选",   shortcut: "Ctrl+A")
+        // PLAN-040: 行编辑与代码结构操作
+        action (id: "edit.toggle-comment",       handler: .ActToggleComment,       title: "切换行注释", shortcut: "Ctrl+/", enabled_if: ".store.can_comment_active")
+        action (id: "edit.indent-lines",         handler: .ActIndentLines,         title: "增加缩进",   shortcut: "Ctrl+]", enabled_if: ".store.can_edit_active")
+        action (id: "edit.outdent-lines",        handler: .ActOutdentLines,        title: "减少缩进",   shortcut: "Ctrl+[", enabled_if: ".store.can_edit_active")
+        action (id: "edit.move-lines-up",        handler: .ActMoveLinesUp,         title: "上移行",     shortcut: "Alt+ArrowUp", enabled_if: ".store.can_edit_active")
+        action (id: "edit.move-lines-down",      handler: .ActMoveLinesDown,       title: "下移行",     shortcut: "Alt+ArrowDown", enabled_if: ".store.can_edit_active")
+        action (id: "edit.duplicate-lines-down", handler: .ActDuplicateLinesDown,  title: "向下复制行", shortcut: "Alt+Shift+ArrowDown", enabled_if: ".store.can_edit_active")
+        action (id: "edit.goto-bracket",         handler: .ActGotoBracket,         title: "跳转到匹配括号", shortcut: "Ctrl+Shift+\\", enabled_if: ".store.tab_count > 0")
         // PLAN-008 T-03: 行尾转换三命令（menubar 族无子菜单——「行尾」
         // 分组在编辑菜单内以 menubar-label 呈现，偏差在案）。
         action (id: "edit.eol-crlf",      handler: .ActEolCrlf,    title: "转为 CRLF (Windows)")
@@ -85,8 +93,10 @@ widget App {
         action (id: "view.tab-prev", handler: .TabPrev, title: "上一标签", shortcut: "Ctrl+Shift+Tab")
         action (id: "view.reopen-closed", handler: .ReopenLastClosed, title: "重开关闭标签", shortcut: "Ctrl+Shift+T")
         action (id: "tab.close-others", handler: .CloseOthersActive, title: "关闭其他标签")
-        // Plan 428: 代码折叠(切换激活编辑器第 2 行的 fn 块)
-        action (id: "view.fold",       handler: .ActFold,       title: "折叠切换")
+        // Plan 428 + PLAN-040: 代码折叠(旧折叠切换保留兼容 + 按光标折叠/展开)
+        action (id: "view.fold",           handler: .ActFold,          title: "折叠切换")
+        action (id: "view.fold-at-cursor", handler: .ActFoldAtCursor,  title: "折叠当前块", shortcut: "Ctrl+Shift+[", enabled_if: ".store.tab_count > 0")
+        action (id: "view.unfold-at-cursor", handler: .ActUnfoldAtCursor, title: "展开当前块", shortcut: "Ctrl+Shift+]", enabled_if: ".store.tab_count > 0")
         // PLAN-011 T-03/T-04: diff 链四命令（工具菜单同源；F7/Shift+F7
         // 导航；Esc 关闭——Escape token 解析面烟测裁定，败则摘除注记）。
         action (id: "diff.compare", handler: .DiffOpen,  title: "比较文件…", icon: "git-compare", shortcut: "Ctrl+Alt+D")
@@ -151,6 +161,14 @@ widget App {
                             menubar-item (title: "粘贴", icon: "clipboard") { onclick: .ActPaste }
                             menubar-item (title: "全选", shortcut: "Ctrl+A") { onclick: .ActSelectAll }
                             menubar-separator
+                            menubar-item (title: "切换行注释", shortcut: "Ctrl+/", enabled: .store.can_comment_active) { onclick: .ActToggleComment }
+                            menubar-item (title: "增加缩进", shortcut: "Ctrl+]", enabled: .store.can_edit_active) { onclick: .ActIndentLines }
+                            menubar-item (title: "减少缩进", shortcut: "Ctrl+[", enabled: .store.can_edit_active) { onclick: .ActOutdentLines }
+                            menubar-item (title: "上移行", shortcut: "Alt+ArrowUp", enabled: .store.can_edit_active) { onclick: .ActMoveLinesUp }
+                            menubar-item (title: "下移行", shortcut: "Alt+ArrowDown", enabled: .store.can_edit_active) { onclick: .ActMoveLinesDown }
+                            menubar-item (title: "向下复制行", shortcut: "Alt+Shift+ArrowDown", enabled: .store.can_edit_active) { onclick: .ActDuplicateLinesDown }
+                            menubar-item (title: "跳转到匹配括号", shortcut: "Ctrl+Shift+\\", enabled: .store.tab_count > 0) { onclick: .ActGotoBracket }
+                            menubar-separator
                             // PLAN-009 T-02 + PLAN-035: 查找替换定位入口（与 actions 快捷键同源）。
                             menubar-item (title: "查找", icon: "search", shortcut: "Ctrl+F") { onclick: .ActFind }
                             menubar-item (title: "替换…", shortcut: "Ctrl+H") { onclick: .ActReplace }
@@ -195,6 +213,8 @@ widget App {
                             menubar-item (title: "Tab 宽度 4") { onclick: .PrefWidth4 }
                             menubar-item (title: "Tab 宽度 8") { onclick: .PrefWidth8 }
                             menubar-item (title: "折叠切换", icon: "chevrons-down-up") { onclick: .ActFold }
+                            menubar-item (title: "折叠当前块", shortcut: "Ctrl+Shift+[", enabled: .store.tab_count > 0) { onclick: .ActFoldAtCursor }
+                            menubar-item (title: "展开当前块", shortcut: "Ctrl+Shift+]", enabled: .store.tab_count > 0) { onclick: .ActUnfoldAtCursor }
                         }
                     }
                     menubar-menu (value: "language") {
@@ -1427,6 +1447,15 @@ widget App {
         .TabDragEnd(i) -> { store.TabDragEnd(i) }
         .TabCtxMenu(i) -> { store.TabCtxMenu(i) }
         .ActFold -> { store.ActFold() }
+        .ActToggleComment -> { store.StructOp("toggle_comment") }
+        .ActIndentLines -> { store.StructOp("indent") }
+        .ActOutdentLines -> { store.StructOp("outdent") }
+        .ActMoveLinesUp -> { store.StructOp("move_up") }
+        .ActMoveLinesDown -> { store.StructOp("move_down") }
+        .ActDuplicateLinesDown -> { store.StructOp("duplicate_down") }
+        .ActGotoBracket -> { store.StructOp("bracket_match") }
+        .ActFoldAtCursor -> { store.StructOp("fold") }
+        .ActUnfoldAtCursor -> { store.StructOp("unfold") }
         .ActAbout -> { store.ActAbout() }
         .TreeToggle(id) -> { store.TreeToggle(id) }
         .TreeSelect(id) -> { store.TreeSelect(id) }
