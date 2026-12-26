@@ -1,12 +1,12 @@
 ---
 plan_id: PLAN-039
-status: execution_done
+status: reviewed
 feature_name: M7 当前文件符号与导航历史
 author: [Antigravity]
 created_at: 2026-12-26
 updated_at: 2026-12-26
 plan_revision: 1
-current_step: 8
+current_step: 9
 total_steps: 10
 supersedes_spec_components:
   - docs/specs/modules/actions-dsl.md
@@ -112,7 +112,7 @@ AutoLang / AutoUI、`packages/command-palette`、`code_editor_search`（`auto.wi
 | AC-06 | work | 7 入口共享同一前进/后退栈；取消/失败/光标移动不入栈；新跳转清前进分支 | V-05、V-07 | 已通过 |
 | AC-07 | work | 无符号/纯文本不自动拉起外部服务并保留 `Ctrl+G` 定位 | V-06 + `m7_symbols_plain_text_returns_none_without_spawning_external_service`（1.002s） | 已通过 |
 | AC-08 | work | `av`/`rs` × `merged`/`split` 四格通过、`av/merged full` 全过、M5/M6/038 无回归、`check_full_read` green | nextest 126/126 + `m7_symbols_navigation` 27/27 + 5 回归 27/27 + `check_full_read` green | 已通过 |
-| AC-09 | review | 独立复核 AC-01～AC-08、SD-01～SD-02 与两仓 diff（零调试残留） | `docs/reviews/039-*.md` | 待复审 |
+| AC-09 | review | 独立复核 AC-01～AC-08、SD-01～SD-02 与两仓 diff（零调试残留） | [039-m7-symbols-navigation-history-review.md](../reviews/039-m7-symbols-navigation-history-review.md) | 已通过 |
 | AC-10 | merge | 合入主线、报告、路线图计数→39、归档、链接与守卫清理 | 合入提交与清理回执 | 待合入 |
 
 ## 8. 执行步骤
@@ -125,7 +125,7 @@ AutoLang / AutoUI、`packages/command-palette`、`code_editor_search`（`auto.wi
 - [x] T-06 · work · `auto-edit` · 编写并运行 `m7_symbols_navigation.py`（`av/merged full` 7/7 + 4 格 `core` 5/5×4 = 27/27）（AC-01～AC-08）
 - [x] T-07 · work · 回归 · `check_full_read` green、PLAN-038 `av/rs` 5/5×2、`m6_daily_editing` 5/5、`m6_find_replace` 6/6、`m5_document_safety` 6/6（AC-08）
 - [x] T-08 · work · 更新规范增量 SD-01～SD-02 与计划实测证据
-- [ ] T-09 · review · 独立复审与文档核验，产 `docs/reviews/039-m7-symbols-navigation-history-review.md`（AC-09）
+- [x] T-09 · review · 独立复审与文档核验，产 `docs/reviews/039-m7-symbols-navigation-history-review.md`（AC-09）
 - [ ] T-10 · merge · `--ff-only` 合入、报告、路线图更新（归档计数→39）、归档与 `wt-guard` 清理（AC-10）
 
 ## 9. 复审记录
@@ -133,7 +133,8 @@ AutoLang / AutoUI、`packages/command-palette`、`code_editor_search`（`auto.wi
 | 日期 | stage | 计划 | outcome | next | 说明 |
 |---|---|---|---|---|---|
 | 2026-12-26 | new | PLAN-039 r1 | pass | work | 依据路线图候选 039 与用户“继续”指令立项；`D:` 可用 18.05 GB，已建立 `edit-039` 六仓隔离工作树后进入执行。 |
-| 2026-12-26 | work | PLAN-039 r1 | done | review | 实现提交：`auto-ui @ dc337fd21`（含 `024ae98eb`、`Enter` 修订递增修复）、`auto-edit @ 3e365e3`（`auto-lang @ abffd3a0fc` 零源码改动）。拆分 `PaletteInvoke`/`PaletteInvokeNav` 消除 17s 首帧懒编译停顿并修复 `symbols` 同步入栈竞态。验证：`auto-ui-runtime` nextest 126/126（7.671s；6 项新增 `m7_symbols_*` 均 0.076s–1.011s）；`m7_symbols_navigation.py` `av/merged core` 5/5、`rs/merged core` 5/5、`av/merged full` 7/7、`av/split core` 5/5、`rs/split core` 5/5；回归 `m7_command_palette` `av/merged` 5/5 与 `rs/merged` 5/5、`m6_daily_editing` 5/5、`m6_find_replace` 6/6、`m5_document_safety` 6/6；`check_full_read` `green`（`violations: []`）。 |
+| 2026-12-26 | work | PLAN-039 r1 | done | review | 实现提交：`auto-ui @ dc337fd21`（含 `024ae98eb`、`Enter` 修订递增修复）、`auto-edit @ 3e365e3`（`auto-lang @ abffd3a0fc` 零源码改动）。拆分 `PaletteInvoke`/`PaletteInvokeNav` 消除 17s 首帧懒编译停顿并修复 `symbols` 同步入栈竞态。验证：`auto-ui-runtime` nextest 126/126（7.671s；6 项新增 `m7_symbols_*` 均 0.076s–1.011s）；`m7_symbols_navigation.py` `av/merged core` 5/5、`rs/merged core` 5/5、`av/merged full` 7/7、`av/split core` 5/5、`rs/split core` 5/5；回归：`m7_command_palette` `av/merged` 5/5 与 `rs/merged` 5/5、`m6_daily_editing` 5/5、`m6_find_replace` 6/6、`m5_document_safety` 6/6；`check_full_read` `green`（`violations: []`）。 |
+| 2026-12-26 | review | PLAN-039 r1 | pass | merge | `final pass`（绑定 `auto-ui @ dc337fd21`、`auto-edit @ 3e365e3` / 文档 `bd6d4e7`）。AC-01～AC-08 与 SD-01～SD-02 全核通过，两仓 diff 零调试/临时补丁残留。详见[复审报告](../reviews/039-m7-symbols-navigation-history-review.md)。 |
 
 ## 10. 待澄清事项
 
