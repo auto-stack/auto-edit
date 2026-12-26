@@ -496,3 +496,15 @@ JSON 与 Python 本地包使用 `treesitter_query` 载荷绑定宿主内置 `jso
 - **快速打开（`filterMode: "provided"`）**：按规范化路径去重合并三组条目——已打开标签（脏页前置 `● `、`id="tab:<idx>"`）、`recents` MRU 最近文件（`id="path:<abs>"`）、以及 `GET /api/quick_open_files` 工作区结果（`id="path:<abs>"`）。同名文件在 `shortcut` 槽显示相对目录并在 `label` 追加 ` — <dir>`。
 - **陈旧结果防护与截断提示**：异步 `.wait` 返回后二次校验 `.palette_open && .palette_mode == "files" && req_session == .palette_session && req_qseq == .palette_query_seq`，防止旧会话/旧序号覆盖新列表；`truncated == true` 时在默认 `slot {}` 显示截断与扫描总数提示。
 - **运行期基础设施配合**：`auto-lang` 修复 `expand_store_call_markers` / `expand_event_store_call_markers` 在同级 handler 互调时清空并合并 callee outbound 队列（避免覆盖前序 `queryChanged` 等外部事件）；`auto-ui` `step_package_lane` 在 `replay.replayed > 0 && replay.states.is_none()` 时仍同步 `front.package_frames[instance]` 并标记 `worker_pending`，消除在途根转发导致的 `widget-event-stale`。
+
+## 当前文件符号与统一导航历史契约（PLAN-039 / M7，SD-02）
+
+> 来源：PLAN-039（`auto-ui @ dc337fd21`、`auto-edit @ 3e365e3`）。验收：
+> `specs/auto-edit/tests/m7_symbols_navigation.py`（`av/rs × merged/split` 四格 core 全过，
+> `av/merged full` 7/7 通过）。
+
+- **宿主协议（`code_editor_search`）**：新增 `symbols`、`capture_location` 与 `navigate_to` 三个动作，并在 `goto` 返回中向后兼容增补 `byte_offset`/`scroll_line`/`scroll_y`/`anchor_text`/`units`。全部坐标统一使用 `line_1_unicode_scalar_col_1_utf8_byte`（1 基行、1 基 Unicode 标量列、0 基 UTF-8 字节偏移），并提供 `utf16_col_to_scalar_col` / `scalar_col_to_utf16_col` 双向换算。绝不自动拉起外部 LSP 进程。
+- **符号来源与提取**：分页或 `>= 50 MiB` 文档返回 `source: "none", symbols: []`。优先复用已加载 `ape_outline_json()`（`source: "ape"`），否则按语言/后缀执行进程内内置结构提取（`source: "builtin"`：AutoLang、Rust、Python、JS/TS、Markdown、JSON、TOML）；纯文本/无符号返回 `source: "none"` 并提示可用 `Ctrl+G`。
+- **重定位、展开与只读保障**：`navigate_to` 校验 `(doc_id, gen)`；修订变更时按 `anchor_text` / `symbol_name` 就近重定位；找不到且 `require_relocate: true` 时拒绝（`stale_unrelocatable`）且不破坏光标与历史。成功时自动展开覆盖折叠（报告 `unfolded` 并刷新 `fold_hidden`）、滚入视口，保持零编辑零脏态。`EditorKey::Enter` 分支补 `bump_after_edit()`，保证回车换行递增文档修订。
+- **符号面板与双挂载**：`PaletteOpenSymbols` 复用 `CommandPalette`（`palette_mode: "symbols"`, `palette_filter_mode: "local"`），同名符号追加容器与行号消歧，嵌套符号按 `depth` 缩进。`app.at` 按 `palette_mode == "commands"` 与 `!= "commands"` 互斥条件挂载两个 `CommandPalette`，分别绑定 `PaletteInvoke`（39 条命令）与 `PaletteInvokeNav`（`files`/`symbols`），消除导航调用首帧懒编译 33 条命令分支的开销。`symbols` 跳转同步提交 `NavCommitHistory("jump")`，避免立即按 `Alt+ArrowLeft` 时竞态。
+- **统一导航历史栈**：`nav_back` / `nav_forward` 上限各 100，通过 `NavCaptureCurrent` / `NavExecuteJump` / `NavCommitHistory` / `NavPendingTick` 串联 7 个显式跳转入口（`PaletteInvokeNav(symbols)`、`PaletteInvokeNav(files)`、`GotoConfirm`、`OutlineJump`、`FifResultClick`、`TaskProblemJump`、`DiffEditOpen`）。取消、`Escape`、失败跳转与普通光标移动不入栈；新跳转清空前进栈；已关闭目标经 `OpenPath` 懒开后落点；磁盘已删除目标返回 `nav_last_status = "missing"` 且不损坏当前位置。

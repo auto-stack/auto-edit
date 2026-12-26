@@ -71,3 +71,8 @@ actions 块仍负责快捷键三源绑定。
 - **全局放行**：`auto-ui` `devtools.rs::is_global_shortcut_when_captured` 补充 `"Ctrl+Shift+P"`（与已有 `"Ctrl+P"` 并列），编辑器持有键盘焦点时仍直达命令面板与快速打开。
 - **Escape 优先级**：模态确认 / `FileDialog` > `palette_open`（命令面板/快速打开）> `goto_open` > `find_open` > `diff_open`。
 - **MCP 模态键路由**：`TickWrap::drain_mcp` 支持 `__focused_button_key`、`__activate_focused_control`、`__modal_escape` 并把 `.key_*` 事件按活跃模态或作用域输入键（`Enter`/`ArrowUp`/`ArrowDown` 等）分发至 `CommandPalette` 内部 `input`。
+
+## 当前文件符号与导航历史动作、全局放行（PLAN-039 / M7，SD-01）
+
+- **新增动作与快捷键**：`edit.goto-symbol` → `.PaletteOpenSymbols`（`Ctrl+Shift+O`）、`nav.back` → `.NavBack`（`Alt+ArrowLeft`）、`nav.forward` → `.NavForward`（`Alt+ArrowRight`）。菜单栏与 `actions {}` 声明同源，用户键位覆盖照旧生效。
+- **全局放行**：`auto-ui` `devtools.rs::is_global_shortcut_when_captured` 补充 `"Ctrl+Shift+O"`（`"Alt+ArrowLeft"` / `"Alt+ArrowRight"` 既有在册），编辑器持有键盘焦点时直达当前文件符号跳转与历史前进/后退。
