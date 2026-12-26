@@ -20,7 +20,7 @@ worktree_group: D:/autostack/.wt/edit-039
 
 | 仓库 | 工作树 / 分支 | 基线 commit | `reviewed_commit` | 状态 |
 |---|---|---|---|---|
-| `auto-ui` | `.wt/edit-039/auto-ui` / `codex/edit-039-auto-ui` | `2896d12f4dc679059522811cb9502ea6c10337dc` | `dc337fd21348bb64b5ad083990f9f645b58670d3`（含 `024ae98eb`） | 干净 |
+| `auto-ui` | `.wt/edit-039/auto-ui` / `codex/edit-039-auto-ui` | `2896d12f4dc679059522811cb9502ea6c10337dc`（变基合入至 `6fe35ce3e`） | `dc337fd21348bb64b5ad083990f9f645b58670d3`（合入 `a6c0d8753`，`range-diff` 等价） | 干净 |
 | `auto-edit` | `.wt/edit-039/auto-edit` / `codex/plan-039` | `28befde1c9b640a08ffdae7134ea26c9c9da` | `3e365e3`（文档提交 `bd6d4e764a847e15b7fc3166082c5a5318f3ad1e`） | 干净 |
 
 依赖兄弟仓保持 detached 基线：`auto-lang @ abffd3a0fc`（零源码改动）、`auto-down @ ec81459`、`auto-parser @ 2ecf7a3`、`auto-web @ f5ea253`。
@@ -55,5 +55,6 @@ worktree_group: D:/autostack/.wt/edit-039
 
 ## 6. 关联文档
 
-- 计划：[039-m7-symbols-navigation-history.md](../plans/039-m7-symbols-navigation-history.md)
-- 下一步：由 `merge` 阶段按 `auto-plan-merge` 执行两仓 `--ff-only` 合入、交付报告、路线图更新（归档计数 → 39）、归档移动、链接校验与 `wt-guard.ps1` 清理。
+- 计划：[039-m7-symbols-navigation-history.md](../plans/archived/039-m7-symbols-navigation-history.md)
+- 报告：[039-m7-symbols-navigation-history-report.md](../reports/039-m7-symbols-navigation-history-report.md)
+- 合入说明：已通过 `git merge --ff-only` 合入 `auto-ui master @ a6c0d8753` 与 `auto-edit main @ 05c85bd`（归档提交见后续提交）。
