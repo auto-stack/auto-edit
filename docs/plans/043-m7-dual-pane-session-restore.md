@@ -1,12 +1,12 @@
 ---
 plan_id: PLAN-043
-status: executing
+status: execution_done
 feature_name: M7 双栏编辑与会话恢复
 author: [Antigravity]
 created_at: 2026-12-27
 updated_at: 2026-12-27
 plan_revision: 1
-current_step: 1
+current_step: 8
 total_steps: 10
 supersedes_spec_components:
   - docs/specs/modules/actions-dsl.md
@@ -105,26 +105,26 @@ AutoLang / AutoUI、`SharedDoc`（`view_bind`/`view_unbind`/`view_focus`）、`M
 
 | ID | owner_stage | 完成条件 | 必要证据 | 状态 |
 |---|---|---|---|---|
-| AC-01 | work | 原生根视图双栏挂载、右栏标签条、同文档共享与异文档并排工作正常 | `m7_dual_pane_session.py` V-01 | 待执行 |
-| AC-02 | work | `Ctrl+1`/`Ctrl+2`/`F6` 切焦、`Ctrl+Alt+Arrow*` 移页、调宽、合并与命令面板入口生效 | `test_plan043_*` + V-02/V-06 | 待执行 |
-| AC-03 | work | 两栏查找、折叠、多光标互不串扰，同文档跨视图单步撤销一致 | V-01/V-03 | 待执行 |
-| AC-04 | work | 共享文档不重复询问/保存，独占脏文档关闭/取消退出后仍可继续编辑 | V-04/V-06 | 待执行 |
-| AC-05 | work | 栏宽调整与重启会话恢复（布局/比例/焦点/光标/草稿与磁盘内容）精确一致 | V-05 | 待执行 |
-| AC-06 | work | 缺失文件或旧版无 `split` 字段会话优雅回退，不覆盖草稿恢复内容 | V-05/V-07 | 待执行 |
-| AC-07 | work | `av`/`rs` × `merged`/`split` 四格通过、`av/merged full` 7/7、全部回归与 `check_full_read` 全绿 | nextest + 矩阵与回归汇总 | 待执行 |
+| AC-01 | work | 原生根视图双栏挂载、右栏标签条、同文档共享与异文档并排工作正常 | `m7_dual_pane_session.py` V-01（`av/merged full` 7/7） | 通过 |
+| AC-02 | work | `Ctrl+1`/`Ctrl+2`/`F6` 切焦、`Ctrl+Alt+Arrow*` 移页、调宽、合并与命令面板入口生效 | `auto-ui` `test_plan043_split_pane_global_shortcuts` + V-02/V-06 | 通过 |
+| AC-03 | work | 两栏查找、折叠、多光标互不串扰，同文档跨视图单步撤销一致 | V-01/V-03（四格全过） | 通过 |
+| AC-04 | work | 共享文档不重复询问/保存，独占脏文档关闭/取消退出后仍可继续编辑 | V-04/V-06 + `m7_shared_document_views` `av`/`rs` 5/5×2 | 通过 |
+| AC-05 | work | 栏宽调整与重启会话恢复（布局/比例/焦点/光标/草稿与磁盘内容）精确一致 | V-05（`w-6/10 | w-4/10`、`left (3,2)`、`right (2,3)`） | 通过 |
+| AC-06 | work | 缺失文件或旧版无 `split` 字段会话优雅回退，不覆盖草稿恢复内容 | V-05/V-07 | 通过 |
+| AC-07 | work | `av`/`rs` × `merged`/`split` 四格通过、`av/merged full` 7/7、全部回归与 `check_full_read` 全绿 | nextest `22/22` (`5.818s`) + `m7_dual_pane` `27/27` + 8 回归 `41/41` + `check_full_read` `green` | 通过 |
 | AC-08 | review | 独立复核 AC-01～AC-07、SD-01～SD-03 与两仓 diff（零调试残留） | `docs/reviews/043-*.md` | 待复审 |
 | AC-09 | merge | 合入主线、报告、路线图计数→43、归档、链接与守卫清理 | 合入提交与清理回执 | 待合入 |
 
 ## 8. 执行步骤
 
-- [x] T-01 · work · 建 `edit-043` 六仓工作树与立项文档 `043-m7-dual-pane-session-restore.md`
-- [ ] T-02 · work · `auto-ui` · `devtools.rs` 增补 `"Ctrl+Alt+ArrowLeft"` / `"Ctrl+Alt+ArrowRight"` 全局放行 + 单测
-- [ ] T-03 · work · `auto-ui` · nextest 验证（`devtools | m7_mc_ | shared_doc`）与离线构建 `auto-ui-tool.exe`
-- [ ] T-04 · work · `auto-edit` · `editor_store.at` 实现双栏文档组、`SplitOp`、关闭/退出保护与会话持久化恢复
-- [ ] T-05 · work · `auto-edit` · `app.at` 增加双栏动作/菜单/根视图布局/右栏标签条与 `status_bar.at` 栏位指示
-- [ ] T-06 · work · `auto-edit` · 编写并运行 `m7_dual_pane_session.py`（`av/merged full` 7/7 + 四格 `core` 5/5×4）
-- [ ] T-07 · work · 回归 · `check_full_read`、PLAN-042 `av`、PLAN-041 `av/rs`、PLAN-040 `av`、PLAN-039 `av`、PLAN-038 `av`、M6 daily/find `av`
-- [ ] T-08 · work · 更新规范增量 SD-01～SD-03 与计划实测证据
+- [x] T-01 · work · 建 `edit-043` 六仓工作树与立项文档 `043-m7-dual-pane-session-restore.md`（`2b6a4c8`）
+- [x] T-02 · work · `auto-ui` · `devtools.rs` 增补 `"Ctrl+Alt+ArrowLeft"` / `"Ctrl+Alt+ArrowRight"` 全局放行 + 单测（`b3f49d8cc`）
+- [x] T-03 · work · `auto-ui` · nextest 验证 `devtools | m7_mc_ | shared_doc` `22/22`（`5.818s`）与离线构建 `auto-ui-tool.exe`
+- [x] T-04 · work · `auto-edit` · `editor_store.at` 实现双栏文档组、`SplitOp`、关闭/退出保护与会话持久化恢复（`0462c63`）
+- [x] T-05 · work · `auto-edit` · `app.at` 增加双栏动作/菜单/根视图布局/右栏标签条与 `status_bar.at` 栏位指示（`0462c63`）
+- [x] T-06 · work · `auto-edit` · 编写并运行 `m7_dual_pane_session.py`（`av/merged full` 7/7 `523.0s` + 四格 `core` 5/5×4：`av/merged 315.2s`、`rs/merged 327.0s`、`av/split 296.1s`、`rs/split 321.0s`）
+- [x] T-07 · work · 回归 · `check_full_read` `green`、PLAN-041 `av` 5/5（`192.4s`）/`rs` 5/5（`488.2s`）、PLAN-042 `av` 5/5（`187.1s`）、PLAN-040 `av` 5/5（`297.2s`）、PLAN-039 `av` 5/5（`386.9s`）、PLAN-038 `av` 5/5（`401.9s`）、M6 daily `av` 5/5（`405.3s`）、M6 find `av` 6/6（`484.0s`）
+- [x] T-08 · work · 更新规范增量 SD-01～SD-03 与计划实测证据
 - [ ] T-09 · review · 独立复审与文档核验，产 `docs/reviews/043-m7-dual-pane-session-restore-review.md`
 - [ ] T-10 · merge · `--ff-only` 合入、报告、路线图更新（归档计数→43）、归档与 `wt-guard` 清理
 
@@ -133,9 +133,10 @@ AutoLang / AutoUI、`SharedDoc`（`view_bind`/`view_unbind`/`view_focus`）、`M
 | 日期 | stage | 计划 | outcome | next | 说明 |
 |---|---|---|---|---|---|
 | 2026-12-27 | new | PLAN-043 r1 | pass | work | 依据路线图候选 043 与用户“推进”指令立项；`D:` 可用 118.39 GB，已建立 `edit-043` 六仓隔离工作树（`auto-lang @ 65a33ebc6a`）并确认不采用 `DockLayout` 包裹编辑器后进入执行。 |
+| 2026-12-27 | work | PLAN-043 r1 | execution_done | review | 完成 `auto-ui @ b3f49d8cc`（nextest 22/22、`5.818s`）与 `auto-edit @ 0462c63`（修复 `[]int`/`??` 静态类型、`rleft/rright` use-after-move、`SplitOp` 与 `PaletteDispatchCommand` MIR 预算、`CloseTab` PLAN-041 V-04 兼容守卫与 `SyncActiveViewKey` 单栏键同步）；`m7_dual_pane_session.py` `av/merged full` 7/7 + 四格 `core` 5/5×4 + 8 项回归 41/41 + `check_full_read` `green`，SD-01～SD-03 已落盘。 |
 
 ## 10. 待澄清事项
 
 | 责任 | 调查与解除条件 |
 |---|---|
-| `auto-edit` · T-06 | 在 `av`/`rs` 桌面端实测确认 `style: "${.store.split_left_style}"`（`w-N/10`）动态调宽生效；若不生效则切换为条件宽度分支。 |
+| `auto-edit` · T-06 | 已解除：V-05 在 `av`/`rs` × `merged`/`split` 全部实测确认 `style: "${.store.split_left_style}"`（`w-6/10 h-full | w-4/10 h-full`）动态调宽生效。 |

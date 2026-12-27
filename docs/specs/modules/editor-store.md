@@ -543,3 +543,15 @@ JSON 与 Python 本地包使用 `treesitter_query` 载荷绑定宿主内置 `jso
 - **多行粘贴与行编辑联动**：多行粘贴在 `lines.len() == cursor_count && lines.len() > 1` 时按行一一分发，否则整段复用插入所有光标处。`structure.rs::execute_line_edit` 通过 `selected_line_indices` 收集全部选区覆盖行，支持多光标 `toggle_comment`/`indent`/`outdent`。
 - **与 `SharedDoc` 协作**：兄弟视图仅同步正文变化并调用 `remap_secondary_after_edit` 重定位自身次光标（不复制源视图的光标数）；跨视图单步 `Ctrl+Z` 回退整批多光标修改。
 - **应用层状态**：`editor_store.at` 新增 `cursor_count`、`mc_last_{op,status,code}` 与单一参数化 `.McOp(op str)`（路由至 `.active_view_key`，切页/清零标签/切换共享焦点时同步更新）；`status_bar.at` 在 `.store.cursor_count > 1` 时显示 `"${.store.cursor_count} 光标"`。
+
+## 双栏编辑组模型、焦点不变量与会话恢复契约（PLAN-043 / M7，SD-02）
+
+> 来源：PLAN-043（`auto-ui @ b3f49d8cc`、`auto-edit @ 0462c63`、`auto-lang @ 65a33ebc6a` 零源码变更）。
+> 验收：`specs/auto-edit/tests/m7_dual_pane_session.py`（`av/merged full` 7/7，`av/rs × merged/split` 四格 `core` 5/5×4 全过）。
+
+- **原生根视图双栏布局与单一真实文档表**：不用 `DockLayout` 包裹编辑器（规避 Plan 449 快照不可见与动态标签限制）。`.tabs` 保持唯一真实文档表；`left_docs: []int` / `right_docs: []int` 维护左右组归属（使用 `[]int` 以满足 `typecheck.rs` 静态相等校验）；`right_views` 保存共享副视图记录 `{doc_id, gen, view_key, view_id, doc_key, cline, ccol}`（字段读回均用 `??` 兜底）；`left_tab_items` / `right_tab_items` 预计算每栏标签文本与样式（纯函数 `pane_tab_style`）。`status_bar.at` 在 `.store.pane_label != ""` 时显示 `"左栏"` / `"右栏"`。
+- **比例布局与共享辅助函数**：`split_ratio` 范围 `30..=70`（步进 `10`）；`SyncSplitLayout` 产出 `split_left_style = "w-N/10 h-full"` 与 `split_right_style = "w-(10-N)/10 h-full"`，经 `style_iced_adapter.rs` 映射为 `IcedSize::FillPortion`。纯函数 `detect_doc_lang(manual_lang, path)` 统一左右栏语言映射；`SyncPaneTabs` 自 `SyncPaneViews` 拆出，使布局/视图绑定与标签条重建解耦。
+- **焦点不变量与 `SyncActiveViewKey` 单栏修复**：`.tab` 恒为焦点栏活动文档索引；`SyncActiveViewKey` 在双栏右焦点下取 `.shared_view_key`，在双栏左焦点下取 `.left_active_key`，在单栏（`!.split_open`）下恒取 `.active_key`（`ActivateAt` 同步刷新 `.left_active_key`，避免切页后单栏残留旧键导致 `document identity mismatch` 或符号查询错文档）。
+- **`right_cb_token`（PLAN-041 兼容）**：右栏绑定 `oninput: .SharedSrcChanged(.store.right_cb_token)` 与 `oncursor: .SharedCursorMoved(.store.right_cb_token)`；活动右栏文档共享时取 `rv.view_id`（`> 0`），独占时取 `-doc_id`（`< 0`）。`SharedSrcChanged(tok)` / `SharedCursorMoved(tok)` 仅接受 `tok != 0 && tok == .right_cb_token`，确保旧 `view_id` 回调持续被丢弃。
+- **`SplitOp(op)` 统一收口与 MIR 预算**：支持 `focus_left`、`focus_right`、`move_right`、`move_left`、`widen_left`、`widen_right`、`reset_ratio`、`merge`、`close_left_active`。`move_right` 在单栏下直接检查 `.tabs.len() <= 1`（单标签转共享视图，多标签从 `.tabs` 构造 `nleft` 并移出当前标签至右栏）。所有分支收敛为单尾 `do_layout`/`do_sync`/`do_focus`/`do_cursor`/`do_mc`/`do_save`（将 `store.*()` 调用由 29 处压缩至 8 处），保持低于 `65536` MIR table entries 预算。
+- **会话持久化与向后兼容恢复**：`SessionSave` 在 `auto-edit-session.json` 增写 `split: {open, ratio, active_pane, left, left_active, left_line, left_col, right, right_active, right_line, right_col}`（旧版无 `split` 字段仍正常按单栏恢复）。`LoadWorkspace` 在 `RestoreDrafts()` 后读回 `split`（`try` 块解析，缺席或任一栏无有效文件则安全回退单栏），于 `RunPendingLoad` 串联装载双栏活动文档并在就绪后按栏恢复光标与焦点。

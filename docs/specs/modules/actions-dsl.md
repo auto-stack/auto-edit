@@ -96,3 +96,9 @@ actions 块仍负责快捷键三源绑定。
 - **全局放行与输入冒泡**：`auto-ui` `devtools.rs::is_global_shortcut_when_captured` 补充 `"Alt+J"`、`"Ctrl+Shift+L"`、`"Ctrl+Alt+ArrowUp"`、`"Ctrl+Alt+ArrowDown"`、`"Ctrl+Alt+Shift+ArrowUp"`、`"Ctrl+Alt+Shift+ArrowDown"`、`"Ctrl+Alt+Shift+ArrowLeft"`、`"Ctrl+Alt+Shift+ArrowRight"`；`code_editor/core/mod.rs` 在 `motion` 前冒泡 `Ctrl+Alt+Arrow*`，确保编辑器聚焦时快捷键直达应用层。
 - **Escape 优先级**：模态确认 / `FileDialog` > 命令面板（`palette_open`）> 跳转栏（`goto_open`）> 查找栏（`find_open`）> Diff 视图（`diff_open`）> 多光标（`.cursor_count > 1` 调 `store.McOp("exit")` 保留主光标）。
 - **命令面板队列派发**：6 项 `edit.mc-*` 命令经 `.nav_queued_action = "mc:<op>"` 入队，由 `NavPendingTick` 统一消费（`store.McOp(mop)`），保持 `PaletteInvoke` 低于 `65536` MIR table entries 预算。`PaletteBuildCommands` 中提前提升 `let can_mc_exit bool = .cursor_count > 1`。
+
+## 双栏编辑动作、全局放行与命令面板预算分拆（PLAN-043 / M7，SD-01）
+
+- **新增动作与快捷键**：在 `actions {}`、菜单栏「视图」及命令面板同源注册 8 项动作：`view.focus-left-pane` → `.SplitFocusLeft`（`Ctrl+1`）、`view.focus-right-pane` → `.SplitFocusRight`（`Ctrl+2`）、`view.move-tab-right` → `.SplitMoveRight`（`Ctrl+Alt+ArrowRight`）、`view.move-tab-left` → `.SplitMoveLeft`（`Ctrl+Alt+ArrowLeft`）、`view.split-widen-left` → `.SplitWidenLeft`、`view.split-widen-right` → `.SplitWidenRight`、`view.split-reset-ratio` → `.SplitResetRatio`、`view.merge-panes` → `.SplitMerge`。除 `view.move-tab-right`（`enabled_if: ".store.tab_count > 0"`）外均要求 `.store.split_open`。
+- **全局放行**：`auto-ui` `devtools.rs::is_global_shortcut_when_captured` 补充 `"Ctrl+Alt+ArrowLeft"` 与 `"Ctrl+Alt+ArrowRight"`（既有 `"Ctrl+1"`、`"Ctrl+2"`、`"Ctrl+\"`、`"F6"` 复用不变），并附单测 `test_plan043_split_pane_global_shortcuts`。
+- **命令面板队列与 MIR 预算分拆**：新增纯函数 `pal_queued_action(cmd_id str) str` 收拢所有入队命令（含 `"split:<op>"` 经 `NavPendingTick` 消费）；`PaletteDispatchCommand` 将后半部直调拆至 `PaletteDispatchViewDiff(cmd_id str)`，保持 `PaletteInvoke` 低于 `65536` MIR table entries 预算。

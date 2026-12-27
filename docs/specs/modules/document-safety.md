@@ -164,3 +164,10 @@ IME 预编辑不改正文；提交替换选区形成一次可撤销修改，切�
 - **整批前置校验与拒绝**：`apply_multi_edits` 在发生任何写入前校验全部选区非空、非重叠、位于 UTF-8 字符边界、文档非只读（`readonly`）、非分页（`unsupported_paged`）且低于大文件保护阈值（`protected_large`）。`mc_*` 请求携带 `expected_revision` 失配时返回 `rejected`（`code: "stale_revision"`），任意一项失败整批拒绝且正文/版本/撤销栈零变动。
 - **剪切写入确认**：多光标剪切 `cut_multi` 必须先获平台剪贴板 `clipboard.write_confirmed(&joined)` 确认，随后再以单事务原子删除全部选区；未确认时保留全部正文与选区。
 - **IME 主选区单次提交**：`ImeCommit` 与预编辑仅作用于主选区，完成后调用 `remap_secondary_after_edit` 重定位次选区，避免组合提交文字重复写入所有光标。
+
+### 13. 双栏关闭保护、组内“关闭其他”与会话回退（PLAN-043 / M7，SD-03）
+
+- **共享视图单侧关闭与 PLAN-041 V-04 兼容**：在 `CloseTab(i)` 中，当共享文档同时存在于左右栏时，仅 `.active_pane == 1 && .right_docs.len() > 1` 走“仅从右栏解绑移除该共享视图（不弹 M5 确认、不影响左栏）”；其余情况（含左栏关闭或 PLAN-041 V-04 单共享文档双视图下按 `Ctrl+W`）仍保留副视图升格为主标签（解绑旧主键、将 `rv_key` 升格为 `.tabs[i].key`、收起分栏且不触发 M5 确认）。
+- **关闭右栏独占脏文档保护**：`ActCloseSharedView` 仅将右栏独占脏文档入 `close_queue` 触发标准 M5 确认（共享文档静默解绑不重复询问、独占干净文档直接关闭）；点击「取消」或保存失败保留右栏面板与文档可继续编辑（V-04 实测在 `av`/`rs` 下均可继续输入并递增版本）。
+- **组内“关闭其他”**：`CloseOthersTabs` 在 `.split_open == true` 时限定于活动栏组（共享文档仅从当前栏解绑移除而不弹确认、不影响另一栏）。
+- **会话恢复与草稿优先**：`LoadWorkspace` 恢复 `split` 时剔除磁盘已缺失路径，任一栏为空则安全回退单栏且不崩溃（V-07）；恢复流程跳过已由 `RestoreDrafts()` 标为 `ready` 的草稿文档，不覆盖未保存恢复内容。
