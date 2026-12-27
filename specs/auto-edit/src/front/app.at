@@ -111,6 +111,15 @@ widget App {
         action (id: "view.open-shared-view",  handler: .ActOpenSharedView,    title: "在共享视图中打开", shortcut: "Ctrl+\\", enabled_if: ".store.tab_count > 0")
         action (id: "view.focus-shared-view", handler: .ActToggleSharedFocus, title: "切换共享视图焦点", shortcut: "F6", enabled_if: ".store.shared_view_open")
         action (id: "view.close-shared-view", handler: .ActCloseSharedView,   title: "关闭共享视图", enabled_if: ".store.shared_view_open")
+        // PLAN-043: 双栏编辑与会话恢复
+        action (id: "view.focus-left-pane",   handler: .SplitFocusLeft,       title: "聚焦左栏",         shortcut: "Ctrl+1", enabled_if: ".store.split_open")
+        action (id: "view.focus-right-pane",  handler: .SplitFocusRight,      title: "聚焦右栏",         shortcut: "Ctrl+2", enabled_if: ".store.split_open")
+        action (id: "view.move-tab-right",   handler: .SplitMoveRight,       title: "将标签移至右栏",   shortcut: "Ctrl+Alt+ArrowRight", enabled_if: ".store.tab_count > 0")
+        action (id: "view.move-tab-left",    handler: .SplitMoveLeft,        title: "将标签移至左栏",   shortcut: "Ctrl+Alt+ArrowLeft", enabled_if: ".store.split_open")
+        action (id: "view.split-widen-left",  handler: .SplitWidenLeft,       title: "加宽左栏",         enabled_if: ".store.split_open")
+        action (id: "view.split-widen-right", handler: .SplitWidenRight,      title: "加宽右栏",         enabled_if: ".store.split_open")
+        action (id: "view.split-reset-ratio", handler: .SplitResetRatio,      title: "重置分栏比例",     enabled_if: ".store.split_open")
+        action (id: "view.merge-panes",       handler: .SplitMerge,           title: "合并双栏",         enabled_if: ".store.split_open")
         // PLAN-011 T-03/T-04: diff 链四命令（工具菜单同源；F7/Shift+F7
         // 导航；Esc 关闭——Escape token 解析面烟测裁定，败则摘除注记）。
         action (id: "diff.compare", handler: .DiffOpen,  title: "比较文件…", icon: "git-compare", shortcut: "Ctrl+Alt+D")
@@ -243,6 +252,15 @@ widget App {
                             menubar-item (title: "在共享视图中打开", shortcut: "Ctrl+\\", enabled: .store.tab_count > 0) { onclick: .ActOpenSharedView }
                             menubar-item (title: "切换共享视图焦点", shortcut: "F6", enabled: .store.shared_view_open) { onclick: .ActToggleSharedFocus }
                             menubar-item (title: "关闭共享视图", enabled: .store.shared_view_open) { onclick: .ActCloseSharedView }
+                            menubar-separator
+                            menubar-item (title: "聚焦左栏", shortcut: "Ctrl+1", enabled: .store.split_open) { onclick: .SplitFocusLeft }
+                            menubar-item (title: "聚焦右栏", shortcut: "Ctrl+2", enabled: .store.split_open) { onclick: .SplitFocusRight }
+                            menubar-item (title: "将标签移至右栏", shortcut: "Ctrl+Alt+ArrowRight", enabled: .store.tab_count > 0) { onclick: .SplitMoveRight }
+                            menubar-item (title: "将标签移至左栏", shortcut: "Ctrl+Alt+ArrowLeft", enabled: .store.split_open) { onclick: .SplitMoveLeft }
+                            menubar-item (title: "加宽左栏", enabled: .store.split_open) { onclick: .SplitWidenLeft }
+                            menubar-item (title: "加宽右栏", enabled: .store.split_open) { onclick: .SplitWidenRight }
+                            menubar-item (title: "重置分栏比例", enabled: .store.split_open) { onclick: .SplitResetRatio }
+                            menubar-item (title: "合并双栏", enabled: .store.split_open) { onclick: .SplitMerge }
                         }
                     }
                     menubar-menu (value: "language") {
@@ -369,6 +387,7 @@ widget App {
                     }
                 }
                 col (style: "flex-1 overflow-hidden") {
+                    if !.store.split_open {
                     row (style: "h-8 items-center bg-muted/30 shrink-0 w-full gap-0") {
                         // 激活/非激活双分支保留原形态：view fn 片段的参数化条件
                         // （onclick 实参/条件样式/if 分支）在 vm 视图构建中不求值，
@@ -417,6 +436,7 @@ widget App {
                         }
                     }
                     col (style: "h-px w-full bg-border shrink-0")
+                    }
 
                     if .store.tab_ctx_open {
                         row (style: "h-8 items-center gap-2 px-2 bg-muted/30 border-b border-border shrink-0 w-full") {
@@ -988,7 +1008,7 @@ widget App {
                     }
 
                     if !.store.diff_open && .store.active_tab_kind != "plugin_tab" {
-                        if !.store.shared_view_open {
+                        if !.store.split_open {
                             for i, t in .store.tabs {
                                 if t.key == .store.active_key {
                                     // PLAN-013 T-02: 模式切换链——lang 按 big 态
@@ -1009,12 +1029,28 @@ widget App {
                                 }
                             }
                         }
-                        if .store.shared_view_open {
-                            row (style: "flex-1 w-full gap-1") {
-                                col (style: "flex-1 h-full") {
+                        if .store.split_open {
+                            row (style: "flex-1 w-full gap-0") {
+                                col (style: "${.store.split_left_style}") {
+                                    row (style: "h-7 items-center bg-muted/30 shrink-0 px-1 gap-1 w-full border-b border-border") {
+                                        for li, lt in .store.left_tab_items {
+                                            button (text: lt.label, variant: "text") {
+                                                onclick: .LeftTabActivate(li)
+                                                style: "${lt.style}"
+                                            }
+                                        }
+                                        button (text: "▶", variant: "text") {
+                                            onclick: .SplitMoveRight
+                                            style: "h-6 px-1 text-[11px] text-muted-foreground ml-auto"
+                                        }
+                                        button (text: "×", variant: "text") {
+                                            onclick: .LeftTabCloseActive
+                                            style: "h-6 w-6 px-0 py-0 text-[11px] text-muted-foreground"
+                                        }
+                                    }
                                     for i, t in .store.tabs {
-                                        if t.key == .store.active_key {
-                                            code_editor (key: t.key, lang: .store.lang_active, wrap: .store.pref_wrap, line_numbers: .store.pref_line_numbers, tab_width: .store.pref_tab_width, insert_spaces: .store.pref_insert_spaces, show_whitespace: .store.pref_whitespace, readonly: .store.editor_locked, style: "flex-1 w-full") {
+                                        if t.key == .store.left_active_key {
+                                            code_editor (key: t.key, lang: .store.left_active_lang, wrap: .store.pref_wrap, line_numbers: .store.pref_line_numbers, tab_width: .store.pref_tab_width, insert_spaces: .store.pref_insert_spaces, show_whitespace: .store.pref_whitespace, readonly: .store.left_active_readonly, style: "flex-1 w-full") {
                                                 content: t.src
                                                 oninput: .SrcChanged(i)
                                                 oncursor: .CursorMoved(i)
@@ -1023,24 +1059,36 @@ widget App {
                                         }
                                     }
                                 }
-                                col (style: "flex-1 h-full") {
-                                    row (style: "h-7 items-center bg-muted/30 shrink-0 px-2 gap-2 w-full") {
-                                        text "${.store.shared_view_title}（共享视图）" {
-                                            style: "text-[11px] font-medium text-muted-foreground"
+                                col (style: "h-full w-px bg-border shrink-0") {}
+                                col (style: "${.store.split_right_style}") {
+                                    row (style: "h-7 items-center bg-muted/30 shrink-0 px-1 gap-1 w-full border-b border-border") {
+                                        for ri, rt in .store.right_tab_items {
+                                            button (text: rt.label, variant: "text") {
+                                                onclick: .RightTabActivate(ri)
+                                                style: "${rt.style}"
+                                            }
+                                        }
+                                        button (text: "◀", variant: "text") {
+                                            onclick: .SplitMoveLeft
+                                            style: "h-6 px-1 text-[11px] text-muted-foreground ml-auto"
                                         }
                                         button (text: "切换焦点", variant: "text") {
                                             onclick: .ActToggleSharedFocus
-                                            style: "h-5 px-1 text-[11px] text-muted-foreground ml-auto"
+                                            style: "h-5 px-1 text-[10px] text-muted-foreground"
+                                        }
+                                        button (text: "合并", variant: "text") {
+                                            onclick: .SplitMerge
+                                            style: "h-5 px-1 text-[10px] text-muted-foreground"
                                         }
                                         button (text: "×", variant: "text") {
                                             onclick: .ActCloseSharedView
-                                            style: "h-5 px-1 text-[11px] text-muted-foreground"
+                                            style: "h-6 w-6 px-0 py-0 text-[11px] text-muted-foreground"
                                         }
                                     }
                                     code_editor (key: .store.shared_view_key, lang: .store.shared_view_lang, wrap: .store.pref_wrap, line_numbers: .store.pref_line_numbers, tab_width: .store.pref_tab_width, insert_spaces: .store.pref_insert_spaces, show_whitespace: .store.pref_whitespace, readonly: .store.shared_view_readonly, style: "flex-1 w-full") {
                                         content: ""
-                                        oninput: .SharedSrcChanged(.store.shared_view_id)
-                                        oncursor: .SharedCursorMoved(.store.shared_view_id)
+                                        oninput: .SharedSrcChanged(.store.right_cb_token)
+                                        oncursor: .SharedCursorMoved(.store.right_cb_token)
                                         oncontextmenu: .EditorCtx
                                     }
                                 }
@@ -1535,6 +1583,17 @@ widget App {
         .ActOpenSharedView -> { store.ActOpenSharedView() }
         .ActToggleSharedFocus -> { store.ActToggleSharedFocus() }
         .ActCloseSharedView -> { store.ActCloseSharedView() }
+        .SplitFocusLeft -> { store.SplitOp("focus_left") }
+        .SplitFocusRight -> { store.SplitOp("focus_right") }
+        .SplitMoveRight -> { store.SplitOp("move_right") }
+        .SplitMoveLeft -> { store.SplitOp("move_left") }
+        .SplitWidenLeft -> { store.SplitOp("widen_left") }
+        .SplitWidenRight -> { store.SplitOp("widen_right") }
+        .SplitResetRatio -> { store.SplitOp("reset_ratio") }
+        .SplitMerge -> { store.SplitOp("merge") }
+        .LeftTabActivate(li) -> { store.LeftTabActivate(li) }
+        .LeftTabCloseActive -> { store.SplitOp("close_left_active") }
+        .RightTabActivate(ri) -> { store.RightTabActivate(ri) }
         .SharedSrcChanged(vid) -> { store.SharedSrcChanged(vid) }
         .SharedCursorMoved(vid) -> { store.SharedCursorMoved(vid) }
         .ActAbout -> { store.ActAbout() }

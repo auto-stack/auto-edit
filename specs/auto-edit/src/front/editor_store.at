@@ -75,6 +75,61 @@ fn doc_meta_json(doc_id int, gen int, path str) str {
     return "{\"v\":1,\"doc_id\":" + doc_id.str() + ",\"gen\":" + gen.str() + ",\"path\":\"" + json_escape(path) + "\"}"
 }
 
+// PLAN-043: shared language detection & pane tab style helpers.
+fn detect_doc_lang(manual_lang str, path str) str {
+    if manual_lang != "" { return manual_lang }
+    if path.ends_with(".at") || path.ends_with(".au") { return "auto" }
+    if path.ends_with(".rs") { return "rust" }
+    if path.ends_with(".py") { return "python" }
+    if path.ends_with(".js") { return "javascript" }
+    if path.ends_with(".ts") { return "typescript" }
+    if path.ends_with(".json") { return "json" }
+    if path.ends_with(".toml") { return "toml" }
+    if path.ends_with(".md") { return "markdown" }
+    return "plain"
+}
+
+fn pane_tab_style(is_active bool, is_focused_pane bool) str {
+    if !is_active { return "h-6 px-2 text-[11px] text-muted-foreground" }
+    if is_focused_pane { return "h-6 px-2 text-[11px] text-foreground font-medium bg-card" }
+    return "h-6 px-2 text-[11px] text-foreground bg-muted/50"
+}
+
+fn pal_queued_action(cmd_id str) str {
+    if cmd_id == "file.close-tab" { return "cmd:close_active" }
+    if cmd_id == "tab.close-others" { return "cmd:close_others" }
+    if cmd_id == "edit.goto-symbol" { return "open_symbols" }
+    if cmd_id == "nav.back" { return "back" }
+    if cmd_id == "nav.forward" { return "forward" }
+    if cmd_id == "edit.toggle-comment" { return "struct:toggle_comment" }
+    if cmd_id == "edit.indent-lines" { return "struct:indent" }
+    if cmd_id == "edit.outdent-lines" { return "struct:outdent" }
+    if cmd_id == "edit.move-lines-up" { return "struct:move_up" }
+    if cmd_id == "edit.move-lines-down" { return "struct:move_down" }
+    if cmd_id == "edit.duplicate-lines-down" { return "struct:duplicate_down" }
+    if cmd_id == "edit.goto-bracket" { return "struct:bracket_match" }
+    if cmd_id == "edit.mc-add-next" { return "mc:add_next" }
+    if cmd_id == "edit.mc-select-all" { return "mc:select_all" }
+    if cmd_id == "edit.mc-add-above" { return "mc:add_above" }
+    if cmd_id == "edit.mc-add-below" { return "mc:add_below" }
+    if cmd_id == "edit.mc-col-down" { return "mc:col_down" }
+    if cmd_id == "edit.mc-exit" { return "mc:exit" }
+    if cmd_id == "view.fold-at-cursor" { return "struct:fold" }
+    if cmd_id == "view.unfold-at-cursor" { return "struct:unfold" }
+    if cmd_id == "view.open-shared-view" { return "view:open_shared" }
+    if cmd_id == "view.focus-shared-view" { return "view:focus_shared" }
+    if cmd_id == "view.close-shared-view" { return "view:close_shared" }
+    if cmd_id == "view.focus-left-pane" { return "split:focus_left" }
+    if cmd_id == "view.focus-right-pane" { return "split:focus_right" }
+    if cmd_id == "view.move-tab-right" { return "split:move_right" }
+    if cmd_id == "view.move-tab-left" { return "split:move_left" }
+    if cmd_id == "view.split-widen-left" { return "split:widen_left" }
+    if cmd_id == "view.split-widen-right" { return "split:widen_right" }
+    if cmd_id == "view.split-reset-ratio" { return "split:reset_ratio" }
+    if cmd_id == "view.merge-panes" { return "split:merge" }
+    return ""
+}
+
 // PLAN-038: palette helpers (ASCII case-fold, basename/dirname/relative path).
 fn pal_ascii_lower(s str) str {
     var out str = ""
@@ -543,6 +598,37 @@ store EditorStore {
         var mc_last_op str = ""
         var mc_last_status str = ""
         var mc_last_code str = ""
+        // PLAN-043: dual-pane editing group model & session restore.
+        var split_open bool = false
+        var split_ratio int = 50
+        var split_left_style str = "w-5/10 h-full"
+        var split_right_style str = "w-5/10 h-full"
+        var left_docs []int = []
+        var right_docs []int = []
+        var left_active_doc int = 0
+        var right_active_doc int = 0
+        var right_views list = []
+        var left_tab_items list = []
+        var right_tab_items list = []
+        var left_active_key str = ""
+        var left_active_lang str = "plain"
+        var left_active_readonly bool = false
+        var right_cb_token int = 0
+        var split_last_op str = ""
+        var split_last_status str = ""
+        var split_last_code str = ""
+        var pane_label str = ""
+        var split_restore_pending bool = false
+        var split_restore_ratio int = 50
+        var split_restore_pane int = 0
+        var split_restore_left list = []
+        var split_restore_left_active str = ""
+        var split_restore_right list = []
+        var split_restore_right_active str = ""
+        var split_restore_lline int = 1
+        var split_restore_lcol int = 1
+        var split_restore_rline int = 1
+        var split_restore_rcol int = 1
         // PLAN-011 T-02: diff 视图状态面（SD-01 契约）。diff_open=根视图
         // 全幅态开关（tabs 编辑区条件替换，tab 集零扰动）；diff_rows=
         // 渲染就绪显示行（d_lo/d_ro=字符串行号，缺席侧 ""——视图零条件
@@ -930,7 +1016,7 @@ store EditorStore {
         PaletteOpenCommands, PaletteOpenFiles, PaletteBuildCommands,
         PaletteRefreshFiles(int, int, str), PaletteQueryChanged(str),
         PaletteInvoke(str), PaletteInvokeNav(str), PaletteClose(str), PaletteDismissLocal,
-        PaletteError(str), PaletteDispatchCommand(str),
+        PaletteError(str), PaletteDispatchCommand(str), PaletteDispatchViewDiff(str),
         // PLAN-039: Current-file symbols & unified navigation history.
         PaletteOpenSymbols, NavCaptureCurrent, NavCommitHistory(str),
         NavExecuteJump, NavPendingTick, NavBack, NavForward,
@@ -941,6 +1027,9 @@ store EditorStore {
         SharedSrcChanged(int), SharedCursorMoved(int), SyncActiveViewKey,
         // PLAN-042: Multi-cursor & rectangular selection operations.
         McOp(str),
+        // PLAN-043: Dual-pane editing & session restore operations.
+        SplitOp(str), SyncSplitLayout, SyncPaneViews, SyncPaneTabs,
+        LeftTabActivate(int), RightTabActivate(int),
     }
 
     on {
@@ -1078,6 +1167,23 @@ store EditorStore {
                                 .path_active = ""
                             }
                             console_log("session: restored " + seq.str() + " tabs")
+                            try {
+                                let sp = v.split
+                                let sp_open bool = sp.open ?? false
+                                if sp_open {
+                                    .split_restore_pending = true
+                                    .split_restore_ratio = sp.ratio ?? 50
+                                    .split_restore_pane = sp.active_pane ?? 0
+                                    .split_restore_left = sp.left ?? []
+                                    .split_restore_left_active = sp.left_active ?? ""
+                                    .split_restore_right = sp.right ?? []
+                                    .split_restore_right_active = sp.right_active ?? ""
+                                    .split_restore_lline = sp.left_line ?? 1
+                                    .split_restore_lcol = sp.left_col ?? 1
+                                    .split_restore_rline = sp.right_line ?? 1
+                                    .split_restore_rcol = sp.right_col ?? 1
+                                }
+                            } catch {}
                             if env_str("AUTO_BENCH").wait == "1" {
                                 print("BENCH bench_session_restored")
                             }
@@ -1157,6 +1263,100 @@ store EditorStore {
                 }
             }
             store.SyncByteMeta()
+            // PLAN-043: seed left/right groups from session split metadata (if valid).
+            if .split_restore_pending {
+                var rleft []int = []
+                var rright []int = []
+                var rlact int = 0
+                var rract int = 0
+                for pl in .split_restore_left {
+                    let pls str = pl ?? ""
+                    let pln str = norm_path(pls)
+                    var tj int = 0
+                    while tj < .tabs.len() {
+                        if .tabs[tj].path != "" && norm_path(.tabs[tj].path) == pln {
+                            let tdid int = .tabs[tj].doc_id
+                            var dup bool = false
+                            for ex in rleft {
+                                if ex == tdid { dup = true }
+                            }
+                            if !dup {
+                                rleft.push(tdid)
+                            }
+                            if .split_restore_left_active != "" && norm_path(.split_restore_left_active) == pln {
+                                rlact = tdid
+                            }
+                        }
+                        tj = tj + 1
+                    }
+                }
+                for pr in .split_restore_right {
+                    let prs str = pr ?? ""
+                    let prn str = norm_path(prs)
+                    var tj2 int = 0
+                    while tj2 < .tabs.len() {
+                        if .tabs[tj2].path != "" && norm_path(.tabs[tj2].path) == prn {
+                            let tdid2 int = .tabs[tj2].doc_id
+                            var dup2 bool = false
+                            for ex2 in rright {
+                                if ex2 == tdid2 { dup2 = true }
+                            }
+                            if !dup2 {
+                                rright.push(tdid2)
+                            }
+                            if .split_restore_right_active != "" && norm_path(.split_restore_right_active) == prn {
+                                rract = tdid2
+                            }
+                        }
+                        tj2 = tj2 + 1
+                    }
+                }
+                if rleft.len() > 0 && rright.len() > 0 {
+                    .split_open = true
+                    .split_ratio = .split_restore_ratio
+                    store.SyncSplitLayout()
+                    if rlact != 0 {
+                        .left_active_doc = rlact
+                    } else {
+                        let ld0 int = rleft[0]
+                        .left_active_doc = ld0
+                    }
+                    if rract != 0 {
+                        .right_active_doc = rract
+                    } else {
+                        let rd0 int = rright[0]
+                        .right_active_doc = rd0
+                    }
+                    .left_docs = rleft
+                    .right_docs = rright
+                    .active_pane = .split_restore_pane
+                    // Load Left active first if still loading, then Right active on RunPendingLoad.
+                    var li0 int = -1
+                    var lj int = 0
+                    while lj < .tabs.len() {
+                        if .tabs[lj].doc_id == .left_active_doc { li0 = lj }
+                        lj = lj + 1
+                    }
+                    if li0 >= 0 && .tabs[li0].state == "loading" && .tabs[li0].path != "" {
+                        store.EnsureDocOpen(li0)
+                        .load_key = .tabs[li0].key
+                        .load_doc = .tabs[li0].doc_id
+                        .load_gen = .tabs[li0].gen
+                        .load_path = .tabs[li0].path
+                        .load_seq = .load_seq + 1
+                    }
+                    store.SyncPaneViews()
+                    store.SyncByteMeta()
+                } else {
+                    .split_restore_pending = false
+                    .split_open = false
+                    .active_pane = 0
+                    store.SyncPaneViews()
+                    store.SyncByteMeta()
+                }
+            } else {
+                store.SyncPaneViews()
+            }
             .session_restoring = false
             .console = console_lines()
         }
@@ -1182,7 +1382,16 @@ store EditorStore {
                 .tabs[owner].cline = ln
                 .tabs[owner].ccol = cl
             }
-            if key == .active_key {
+            var rvi int = 0
+            while rvi < .right_views.len() {
+                let rvk str = .right_views[rvi].view_key ?? ""
+                if rvk == key {
+                    .right_views[rvi].cline = ln
+                    .right_views[rvi].ccol = cl
+                }
+                rvi = rvi + 1
+            }
+            if key == .active_view_key || key == .active_key {
                 .line = ln
                 .col = cl
                 .sel = sl
@@ -1485,15 +1694,19 @@ store EditorStore {
             } catch e {}
         }
 
-        // PLAN-041: keep active_view_key aligned with the focused pane.
+        // PLAN-041 + PLAN-043: keep active_view_key aligned with the focused pane.
         .SyncActiveViewKey -> {
-            if .shared_view_open && .active_pane == 1 && .shared_view_key != "" {
+            if .split_open && .active_pane == 1 && .shared_view_key != "" {
                 .active_view_key = .shared_view_key
             } else {
-                .active_view_key = .active_key
+                if .split_open && .left_active_key != "" {
+                    .active_view_key = .left_active_key
+                } else {
+                    .active_view_key = .active_key
+                }
             }
         }
-        // PLAN-041: open a secondary independent view bound to the active document.
+        // PLAN-041 + PLAN-043: open active document in the right pane as a shared secondary view.
         .ActOpenSharedView -> {
             .shared_last_status = ""
             .shared_last_code = ""
@@ -1504,153 +1717,163 @@ store EditorStore {
                 return
             }
             store.EnsureDocOpen(.tab)
-            let dkey str = .tabs[.tab].key
             let did int = .tabs[.tab].doc_id
             let dgen int = .tabs[.tab].gen
-            let dtitle str = .tabs[.tab].title
-            let dro bool = .tabs[.tab].readonly
-            if .shared_view_open {
-                if .shared_view_doc_id == did && .shared_view_gen == dgen {
-                    .active_pane = 1
-                    store.SyncActiveViewKey()
-                    .find_req_seq = .find_req_seq + 1
-                    let freq str = "{\"v\":1,\"action\":\"view_focus\",\"request_id\":" + .find_req_seq.str() + ",\"doc_id\":" + did.str() + ",\"gen\":" + dgen.str() + ",\"view_id\":" + .shared_view_id.str() + "}"
-                    code_editor_search(.shared_view_key, freq)
-                    store.SyncCursor(.shared_view_key)
-                    .shared_last_status = "ok"
-                    .shared_last_code = "already_open"
-                    .console = console_lines()
-                    return
-                }
-                let old_sv_key str = .shared_view_key
-                let old_sv_id int = .shared_view_id
-                let old_sv_did int = .shared_view_doc_id
-                let old_sv_gen int = .shared_view_gen
+            var in_left bool = false
+            for ld in .left_docs {
+                if ld == did { in_left = true }
+            }
+            if !in_left {
+                .left_docs.push(did)
+                .left_active_doc = did
+            }
+            var in_right bool = false
+            for rd in .right_docs {
+                if rd == did { in_right = true }
+            }
+            if !in_right {
+                .right_docs.push(did)
+            }
+            .split_open = true
+            .right_active_doc = did
+            .active_pane = 1
+            store.SyncSplitLayout()
+            store.SyncPaneViews()
+            if .shared_view_key != "" {
                 .find_req_seq = .find_req_seq + 1
-                let ureq str = "{\"v\":1,\"action\":\"view_unbind\",\"request_id\":" + .find_req_seq.str() + ",\"doc_id\":" + old_sv_did.str() + ",\"gen\":" + old_sv_gen.str() + ",\"view_id\":" + old_sv_id.str() + "}"
-                code_editor_search(old_sv_key, ureq)
-                .shared_view_open = false
-                .shared_view_key = ""
-                .shared_view_doc_key = ""
-                .shared_view_doc_id = 0
-                .shared_view_gen = 0
-                .shared_view_id = 0
-                .shared_view_title = ""
-                .shared_view_lang = ""
-                .shared_view_readonly = false
-            }
-            let seq int = .next_shared_view_seq
-            .next_shared_view_seq = seq + 1
-            let vkey str = dkey + "#sv" + seq.str()
-            .find_req_seq = .find_req_seq + 1
-            let req str = "{\"v\":1,\"action\":\"view_bind\",\"request_id\":" + .find_req_seq.str() + ",\"doc_key\":\"" + json_escape(dkey) + "\",\"view_key\":\"" + json_escape(vkey) + "\",\"doc_id\":" + did.str() + ",\"gen\":" + dgen.str() + "}"
-            let raw str = code_editor_search(vkey, req)
-            if raw != "" {
-                let v = json.to_value(raw)
-                let st str = v.status ?? ""
-                .shared_last_status = st
-                .shared_last_code = v.code ?? ""
-                if st == "ok" {
-                    .shared_view_open = true
-                    .shared_view_key = vkey
-                    .shared_view_doc_key = dkey
-                    .shared_view_doc_id = did
-                    .shared_view_gen = dgen
-                    .shared_view_id = v.view_id ?? 0
-                    .shared_view_title = dtitle
-                    .shared_view_lang = .lang_active
-                    .shared_view_readonly = dro
-                    .active_pane = 1
-                    store.SyncActiveViewKey()
-                    .find_req_seq = .find_req_seq + 1
+                if .shared_view_id > 0 {
                     let freq str = "{\"v\":1,\"action\":\"view_focus\",\"request_id\":" + .find_req_seq.str() + ",\"doc_id\":" + did.str() + ",\"gen\":" + dgen.str() + ",\"view_id\":" + .shared_view_id.str() + "}"
                     code_editor_search(.shared_view_key, freq)
-                    store.SyncCursor(.shared_view_key)
-                }
-            }
-            .console = console_lines()
-        }
-        // PLAN-041: toggle focus between primary and secondary shared view (F6).
-        .ActToggleSharedFocus -> {
-            if .shared_view_open {
-                if .active_pane == 1 {
-                    .active_pane = 0
                 } else {
-                    .active_pane = 1
+                    let freq str = "{\"v\":1,\"action\":\"view_focus\",\"request_id\":" + .find_req_seq.str() + ",\"doc_id\":" + did.str() + ",\"gen\":" + dgen.str() + "}"
+                    code_editor_search(.shared_view_key, freq)
                 }
-                store.SyncActiveViewKey()
-                let tkey str = .active_view_key
-                if tkey != "" {
-                    .find_req_seq = .find_req_seq + 1
-                    if .active_pane == 1 {
-                        let freq str = "{\"v\":1,\"action\":\"view_focus\",\"request_id\":" + .find_req_seq.str() + ",\"doc_id\":" + .shared_view_doc_id.str() + ",\"gen\":" + .shared_view_gen.str() + ",\"view_id\":" + .shared_view_id.str() + "}"
-                        code_editor_search(tkey, freq)
-                    } else {
-                        var pdid int = 0
-                        var pgen int = 0
-                        if .tab >= 0 && .tab < .tabs.len() {
-                            pdid = .tabs[.tab].doc_id
-                            pgen = .tabs[.tab].gen
-                        }
-                        let freq str = "{\"v\":1,\"action\":\"view_focus\",\"request_id\":" + .find_req_seq.str() + ",\"doc_id\":" + pdid.str() + ",\"gen\":" + pgen.str() + "}"
-                        code_editor_search(tkey, freq)
-                    }
-                    store.SyncCursor(tkey)
-                    store.McOp("state")
+                store.SyncCursor(.shared_view_key)
+                store.SyncByteMeta()
+                store.McOp("state")
+            }
+            store.SessionSave()
+            .console = console_lines()
+        }
+        // PLAN-041 + PLAN-043: toggle focus between left and right pane (F6).
+        .ActToggleSharedFocus -> {
+            if .split_open {
+                if .active_pane == 1 {
+                    store.SplitOp("focus_left")
+                } else {
+                    store.SplitOp("focus_right")
                 }
             }
             .console = console_lines()
         }
-        // PLAN-041: close only the secondary shared view (never discard drafts or prompt M5 confirm).
+        // PLAN-041 + PLAN-043: close right pane. Shared docs unbind cleanly without
+        // M5 confirm; exclusive dirty docs enter M5 confirm (cancel keeps pane open).
         .ActCloseSharedView -> {
-            if .shared_view_open {
-                let sv_key str = .shared_view_key
-                let sv_id int = .shared_view_id
-                let sv_did int = .shared_view_doc_id
-                let sv_gen int = .shared_view_gen
+            if !.split_open {
+                return
+            }
+            var excl_dirty []int = []
+            var excl_clean []int = []
+            for rd in .right_docs {
+                var shared_here bool = false
+                for ld in .left_docs {
+                    if ld == rd { shared_here = true }
+                }
+                if !shared_here {
+                    var ridx int = -1
+                    var ri int = 0
+                    while ri < .tabs.len() {
+                        if .tabs[ri].doc_id == rd { ridx = ri }
+                        ri = ri + 1
+                    }
+                    if ridx >= 0 {
+                        if .tabs[ridx].dirty {
+                            excl_dirty.push(rd)
+                        } else {
+                            excl_clean.push(rd)
+                        }
+                    }
+                }
+            }
+            if excl_dirty.len() > 0 {
+                let ed0 int = excl_dirty[0]
+                .close_queue = excl_dirty
+                .close_many_active = true
+                var fi int = -1
+                var fj int = 0
+                while fj < .tabs.len() {
+                    if .tabs[fj].doc_id == ed0 { fi = fj }
+                    fj = fj + 1
+                }
+                if fi >= 0 {
+                    .right_active_doc = ed0
+                    .active_pane = 1
+                    store.SyncPaneViews()
+                }
+                store.CloseManyContinue()
+                .console = console_lines()
+                return
+            }
+            // Unbind all secondary views in right_views.
+            for rv in .right_views {
                 .find_req_seq = .find_req_seq + 1
-                let ureq str = "{\"v\":1,\"action\":\"view_unbind\",\"request_id\":" + .find_req_seq.str() + ",\"doc_id\":" + sv_did.str() + ",\"gen\":" + sv_gen.str() + ",\"view_id\":" + sv_id.str() + "}"
-                let raw str = code_editor_search(sv_key, ureq)
+                let rv_k str = rv.view_key ?? ""
+                let rv_did int = rv.doc_id ?? 0
+                let rv_gen int = rv.gen ?? 0
+                let rv_id int = rv.view_id ?? 0
+                let ureq str = "{\"v\":1,\"action\":\"view_unbind\",\"request_id\":" + .find_req_seq.str() + ",\"doc_id\":" + rv_did.str() + ",\"gen\":" + rv_gen.str() + ",\"view_id\":" + rv_id.str() + "}"
+                let raw str = code_editor_search(rv_k, ureq)
                 if raw != "" {
                     let v = json.to_value(raw)
                     .shared_last_status = v.status ?? ""
                     .shared_last_code = v.code ?? ""
                 }
-                .shared_view_open = false
-                .shared_view_key = ""
-                .shared_view_doc_key = ""
-                .shared_view_doc_id = 0
-                .shared_view_gen = 0
-                .shared_view_id = 0
-                .shared_view_title = ""
-                .shared_view_lang = ""
-                .shared_view_readonly = false
-                .active_pane = 0
-                store.SyncActiveViewKey()
-                if .active_key != "" {
-                    var pdid int = 0
-                    var pgen int = 0
-                    if .tab >= 0 && .tab < .tabs.len() {
-                        pdid = .tabs[.tab].doc_id
-                        pgen = .tabs[.tab].gen
-                    }
-                    .find_req_seq = .find_req_seq + 1
-                    let freq str = "{\"v\":1,\"action\":\"view_focus\",\"request_id\":" + .find_req_seq.str() + ",\"doc_id\":" + pdid.str() + ",\"gen\":" + pgen.str() + "}"
-                    code_editor_search(.active_key, freq)
-                    store.SyncCursor(.active_key)
+            }
+            .right_views = []
+            .right_docs = []
+            .right_active_doc = 0
+            .split_open = false
+            .shared_view_open = false
+            .shared_view_key = ""
+            .shared_view_doc_key = ""
+            .shared_view_doc_id = 0
+            .shared_view_gen = 0
+            .shared_view_id = 0
+            .shared_view_title = ""
+            .shared_view_lang = ""
+            .shared_view_readonly = false
+            .right_cb_token = 0
+            .active_pane = 0
+            for cid in excl_clean {
+                var ci int = -1
+                var cj int = 0
+                while cj < .tabs.len() {
+                    if .tabs[cj].doc_id == cid { ci = cj }
+                    cj = cj + 1
+                }
+                if ci >= 0 {
+                    store.RemoveAt(ci)
                 }
             }
+            store.SyncPaneViews()
+            if .active_key != "" && .tab >= 0 && .tab < .tabs.len() {
+                .find_req_seq = .find_req_seq + 1
+                let freq str = "{\"v\":1,\"action\":\"view_focus\",\"request_id\":" + .find_req_seq.str() + ",\"doc_id\":" + .tabs[.tab].doc_id.str() + ",\"gen\":" + .tabs[.tab].gen.str() + "}"
+                code_editor_search(.active_key, freq)
+                store.SyncCursor(.active_key)
+                store.SyncByteMeta()
+            }
+            store.SessionSave()
             .console = console_lines()
         }
-        // PLAN-041: secondary view edit callback; drops stale view_id silently.
-        .SharedSrcChanged(vid int) -> {
-            if !.shared_view_open || vid != .shared_view_id {
+        // PLAN-041 + PLAN-043: right pane edit callback; drops stale view_id silently.
+        .SharedSrcChanged(tok int) -> {
+            if !.split_open || tok == 0 || tok != .right_cb_token {
                 return
             }
             .edits = .edits + 1
             .startup_blank_key = ""
             .active_pane = 1
-            store.SyncActiveViewKey()
             var target_idx int = -1
             var ti int = 0
             while ti < .tabs.len() {
@@ -1661,6 +1884,8 @@ store EditorStore {
                 ti = ti + 1
             }
             if target_idx >= 0 && target_idx < .tabs.len() {
+                .tab = target_idx
+                .active_key = .tabs[target_idx].key
                 if .tabs[target_idx].state == "ready" && .tabs[target_idx].kind == "file" {
                     .tabs[target_idx].dirty = true
                     .tabs[target_idx].draft_pending = true
@@ -1671,6 +1896,7 @@ store EditorStore {
                 }
                 store.DiffBufLiveMark(target_idx)
             }
+            store.SyncActiveViewKey()
             if .bench_frame_enabled {
                 .fprobe_begin = frame.begin_ms()
                 .fprobe_present = frame.present_ms()
@@ -1679,9 +1905,9 @@ store EditorStore {
             store.ApeDocDidChange()
             .console = console_lines()
         }
-        // PLAN-041: secondary view cursor callback; drops stale view_id silently.
-        .SharedCursorMoved(vid int) -> {
-            if !.shared_view_open || vid != .shared_view_id {
+        // PLAN-041 + PLAN-043: right pane cursor callback; drops stale view_id silently.
+        .SharedCursorMoved(tok int) -> {
+            if !.split_open || tok == 0 || tok != .right_cb_token {
                 return
             }
             if .bench_frame_enabled {
@@ -1690,6 +1916,21 @@ store EditorStore {
                 .fprobe_n = .fprobe_n + 1
             }
             .active_pane = 1
+            var target_idx int = -1
+            var ti int = 0
+            while ti < .tabs.len() {
+                if .tabs[ti].doc_id == .shared_view_doc_id && .tabs[ti].gen == .shared_view_gen {
+                    target_idx = ti
+                    break
+                }
+                ti = ti + 1
+            }
+            if target_idx >= 0 {
+                .tab = target_idx
+                .active_key = .tabs[target_idx].key
+                .title_active = .tabs[target_idx].title
+                .path_active = .tabs[target_idx].path
+            }
             store.SyncActiveViewKey()
             store.SyncCursor(.shared_view_key)
             .console = console_lines()
@@ -1728,7 +1969,33 @@ store EditorStore {
                 .title_active = .tabs[i].title
                 .path_active = .tabs[i].path
                 .cursor_count = 1
-                store.SyncActiveViewKey()
+                if .split_open {
+                    let adid int = .tabs[i].doc_id
+                    if .active_pane == 1 {
+                        var in_r bool = false
+                        for rd in .right_docs {
+                            if rd == adid { in_r = true }
+                        }
+                        if !in_r {
+                            .right_docs.push(adid)
+                        }
+                        .right_active_doc = adid
+                    } else {
+                        var in_l bool = false
+                        for ld in .left_docs {
+                            if ld == adid { in_l = true }
+                        }
+                        if !in_l {
+                            .left_docs.push(adid)
+                        }
+                        .left_active_doc = adid
+                    }
+                    store.SyncPaneViews()
+                } else {
+                    .left_active_doc = .tabs[i].doc_id
+                    .left_active_key = .tabs[i].key
+                    store.SyncActiveViewKey()
+                }
                 let k str = .tabs[i].kind
                 .active_tab_kind = k
                 .load_key = ""
@@ -1846,6 +2113,14 @@ store EditorStore {
                 .fprobe_n = .fprobe_n + 1
             }
             if i >= 0 && i < .tabs.len() {
+                if .split_open {
+                    .active_pane = 0
+                    .left_active_doc = .tabs[i].doc_id
+                    .tab = i
+                    .active_key = .tabs[i].key
+                    .title_active = .tabs[i].title
+                    .path_active = .tabs[i].path
+                }
                 if i == .tab {
                     .active_pane = 0
                     store.SyncActiveViewKey()
@@ -2193,13 +2468,50 @@ store EditorStore {
                             .tab = .tab - 1
                         }
                     }
-                    var ai int = .tab
-                    store.ActivateAt(ai)
+                    if .split_open {
+                        var nld []int = []
+                        for ld in .left_docs {
+                            if ld != rdoc { nld.push(ld) }
+                        }
+                        .left_docs = nld
+                        var nrd []int = []
+                        for rd in .right_docs {
+                            if rd != rdoc { nrd.push(rd) }
+                        }
+                        .right_docs = nrd
+                        var nrv = []
+                        for rv in .right_views {
+                            let rvdid int = rv.doc_id ?? 0
+                            if rvdid != rdoc { nrv.push(rv) }
+                        }
+                        .right_views = nrv
+                        store.SyncPaneViews()
+                        if .tab >= 0 && .tab < .tabs.len() {
+                            store.SyncCursor(.active_view_key)
+                            store.SyncByteMeta()
+                        }
+                        store.SessionSave()
+                    } else {
+                        var ai int = .tab
+                        store.ActivateAt(ai)
+                    }
                 } else {
                     .tab = -1
                     .active_key = ""
                     .active_view_key = ""
                     .active_pane = 0
+                    .split_open = false
+                    .shared_view_open = false
+                    .left_docs = []
+                    .right_docs = []
+                    .right_views = []
+                    .left_tab_items = []
+                    .right_tab_items = []
+                    .left_active_doc = 0
+                    .right_active_doc = 0
+                    .left_active_key = ""
+                    .right_cb_token = 0
+                    .pane_label = ""
                     .cursor_count = 1
                     .title_active = ""
                     .path_active = ""
@@ -2225,34 +2537,101 @@ store EditorStore {
         }
         .CloseTab(i) -> {
             if i >= 0 && i < .tabs.len() {
-                if .shared_view_open && .tabs[i].doc_id == .shared_view_doc_id && .tabs[i].gen == .shared_view_gen {
-                    let old_key str = .tabs[i].key
-                    let prom_key str = .shared_view_key
-                    let pdid int = .tabs[i].doc_id
-                    let pgen int = .tabs[i].gen
-                    .find_req_seq = .find_req_seq + 1
-                    let ureq str = "{\"v\":1,\"action\":\"view_unbind\",\"request_id\":" + .find_req_seq.str() + ",\"doc_id\":" + pdid.str() + ",\"gen\":" + pgen.str() + "}"
-                    code_editor_search(old_key, ureq)
-                    .tabs[i].key = prom_key
-                    .tabs[i].src = ""
-                    .shared_view_open = false
-                    .shared_view_key = ""
-                    .shared_view_doc_key = ""
-                    .shared_view_doc_id = 0
-                    .shared_view_gen = 0
-                    .shared_view_id = 0
-                    .shared_view_title = ""
-                    .shared_view_lang = ""
-                    .shared_view_readonly = false
-                    .active_pane = 0
-                    if i == .tab {
-                        .active_key = prom_key
+                let cdid int = .tabs[i].doc_id
+                let cgen int = .tabs[i].gen
+                var in_left bool = false
+                for ld in .left_docs {
+                    if ld == cdid { in_left = true }
+                }
+                var in_right bool = false
+                for rd in .right_docs {
+                    if rd == cdid { in_right = true }
+                }
+                if .split_open && in_left && in_right {
+                    var rv_key str = ""
+                    var rv_id int = 0
+                    for rv in .right_views {
+                        let rvdid int = rv.doc_id ?? 0
+                        let rvgen int = rv.gen ?? 0
+                        if rvdid == cdid && rvgen == cgen {
+                            let rvk str = rv.view_key ?? ""
+                            let rvi int = rv.view_id ?? 0
+                            rv_key = rvk
+                            rv_id = rvi
+                        }
                     }
-                    store.SyncActiveViewKey()
-                    .find_req_seq = .find_req_seq + 1
-                    let freq str = "{\"v\":1,\"action\":\"view_focus\",\"request_id\":" + .find_req_seq.str() + ",\"doc_id\":" + pdid.str() + ",\"gen\":" + pgen.str() + "}"
-                    code_editor_search(prom_key, freq)
-                    store.SyncCursor(prom_key)
+                    if .active_pane == 1 && .right_docs.len() > 1 {
+                        if rv_key != "" {
+                            .find_req_seq = .find_req_seq + 1
+                            let ureq str = "{\"v\":1,\"action\":\"view_unbind\",\"request_id\":" + .find_req_seq.str() + ",\"doc_id\":" + cdid.str() + ",\"gen\":" + cgen.str() + ",\"view_id\":" + rv_id.str() + "}"
+                            code_editor_search(rv_key, ureq)
+                        }
+                        var nrd []int = []
+                        for rd in .right_docs {
+                            if rd != cdid { nrd.push(rd) }
+                        }
+                        .right_docs = nrd
+                        var nrv = []
+                        for rv in .right_views {
+                            let rvdid int = rv.doc_id ?? 0
+                            if rvdid != cdid { nrv.push(rv) }
+                        }
+                        .right_views = nrv
+                        store.SyncPaneViews()
+                        store.SyncCursor(.active_view_key)
+                        store.SyncByteMeta()
+                        store.SessionSave()
+                        .console = console_lines()
+                        return
+                    }
+                    // Closing from Left pane while Right also holds this shared doc:
+                    // promote the Right secondary view key to become the canonical tab key!
+                    if rv_key != "" {
+                        let old_key str = .tabs[i].key
+                        .find_req_seq = .find_req_seq + 1
+                        let ureq str = "{\"v\":1,\"action\":\"view_unbind\",\"request_id\":" + .find_req_seq.str() + ",\"doc_id\":" + cdid.str() + ",\"gen\":" + cgen.str() + "}"
+                        code_editor_search(old_key, ureq)
+                        .tabs[i].key = rv_key
+                        .tabs[i].src = ""
+                        var nrv2 = []
+                        for rv in .right_views {
+                            let rvdid int = rv.doc_id ?? 0
+                            if rvdid != cdid { nrv2.push(rv) }
+                        }
+                        .right_views = nrv2
+                    }
+                    var nld []int = []
+                    for ld in .left_docs {
+                        if ld != cdid { nld.push(ld) }
+                    }
+                    .left_docs = nld
+                    if .right_docs.len() == 1 && .left_docs.len() == 0 {
+                        .left_docs = .right_docs
+                        .left_active_doc = cdid
+                        .right_docs = []
+                        .right_active_doc = 0
+                        .split_open = false
+                        .shared_view_open = false
+                        .shared_view_key = ""
+                        .shared_view_doc_key = ""
+                        .shared_view_doc_id = 0
+                        .shared_view_gen = 0
+                        .shared_view_id = 0
+                        .shared_view_title = ""
+                        .shared_view_lang = ""
+                        .shared_view_readonly = false
+                        .right_cb_token = 0
+                        .active_pane = 0
+                    }
+                    store.SyncPaneViews()
+                    if .active_view_key != "" {
+                        .find_req_seq = .find_req_seq + 1
+                        let freq str = "{\"v\":1,\"action\":\"view_focus\",\"request_id\":" + .find_req_seq.str() + ",\"doc_id\":" + cdid.str() + ",\"gen\":" + cgen.str() + "}"
+                        code_editor_search(.active_view_key, freq)
+                        store.SyncCursor(.active_view_key)
+                    }
+                    store.SyncByteMeta()
+                    store.SessionSave()
                     console_log("promoted shared view to primary tab")
                     .console = console_lines()
                     return
@@ -2491,6 +2870,17 @@ store EditorStore {
             .path_active = ""
             .active_tab_kind = "file"
             .active_plugin_tab_id = ""
+            if .split_open && .active_pane == 1 {
+                .right_docs.push(ndid)
+                .right_active_doc = ndid
+                store.SyncPaneViews()
+            } else {
+                .left_docs.push(ndid)
+                .left_active_doc = ndid
+                if .split_open {
+                    store.SyncPaneViews()
+                }
+            }
             .line = 1
             .col = 1
             .sel = 0
@@ -2711,7 +3101,92 @@ store EditorStore {
                         .load_gen = 0
                         .load_path = ""
                     }
+                    // PLAN-043: chain loading the right active doc and finish split session restore.
+                    if .split_restore_pending && .load_key == "" {
+                        var sr_need_key str = ""
+                        var sr_need_doc int = 0
+                        var sr_need_gen int = 0
+                        var sr_need_path str = ""
+                        var sri int = 0
+                        while sri < .tabs.len() {
+                            if .tabs[sri].doc_id == .right_active_doc && .tabs[sri].state == "loading" && .tabs[sri].path != "" {
+                                store.EnsureDocOpen(sri)
+                                sr_need_key = .tabs[sri].key
+                                sr_need_doc = .tabs[sri].doc_id
+                                sr_need_gen = .tabs[sri].gen
+                                sr_need_path = .tabs[sri].path
+                            }
+                            sri = sri + 1
+                        }
+                        if sr_need_key != "" {
+                            .load_key = sr_need_key
+                            .load_doc = sr_need_doc
+                            .load_gen = sr_need_gen
+                            .load_path = sr_need_path
+                            .load_seq = .load_seq + 1
+                        } else {
+                            store.SyncPaneViews()
+                            if .left_active_key != "" {
+                                code_editor_set_cursor(.left_active_key, .split_restore_lline - 1, .split_restore_lcol - 1)
+                            }
+                            if .shared_view_key != "" {
+                                code_editor_set_cursor(.shared_view_key, .split_restore_rline - 1, .split_restore_rcol - 1)
+                            }
+                            .active_pane = .split_restore_pane
+                            store.SyncPaneViews()
+                            if .active_view_key != "" && .tab >= 0 && .tab < .tabs.len() {
+                                .find_req_seq = .find_req_seq + 1
+                                if .active_pane == 1 && .shared_view_id > 0 {
+                                    let freq str = "{\"v\":1,\"action\":\"view_focus\",\"request_id\":" + .find_req_seq.str() + ",\"doc_id\":" + .shared_view_doc_id.str() + ",\"gen\":" + .shared_view_gen.str() + ",\"view_id\":" + .shared_view_id.str() + "}"
+                                    code_editor_search(.active_view_key, freq)
+                                } else {
+                                    let freq str = "{\"v\":1,\"action\":\"view_focus\",\"request_id\":" + .find_req_seq.str() + ",\"doc_id\":" + .tabs[.tab].doc_id.str() + ",\"gen\":" + .tabs[.tab].gen.str() + "}"
+                                    code_editor_search(.active_view_key, freq)
+                                }
+                                store.SyncCursor(.active_view_key)
+                                store.SyncByteMeta()
+                            }
+                            .split_restore_pending = false
+                        }
+                    }
                     .console = console_lines()
+                }
+            } else {
+                if .split_restore_pending {
+                // Both panes may already be ready (e.g. restored from recovery drafts).
+                var sr_need_idx int = -1
+                var sri2 int = 0
+                while sri2 < .tabs.len() {
+                    if (.tabs[sri2].doc_id == .left_active_doc || .tabs[sri2].doc_id == .right_active_doc) && .tabs[sri2].state == "loading" && .tabs[sri2].path != "" {
+                        if sr_need_idx < 0 {
+                            sr_need_idx = sri2
+                        }
+                    }
+                    sri2 = sri2 + 1
+                }
+                if sr_need_idx >= 0 {
+                    store.EnsureDocOpen(sr_need_idx)
+                    .load_key = .tabs[sr_need_idx].key
+                    .load_doc = .tabs[sr_need_idx].doc_id
+                    .load_gen = .tabs[sr_need_idx].gen
+                    .load_path = .tabs[sr_need_idx].path
+                    .load_seq = .load_seq + 1
+                } else {
+                    store.SyncPaneViews()
+                    if .left_active_key != "" {
+                        code_editor_set_cursor(.left_active_key, .split_restore_lline - 1, .split_restore_lcol - 1)
+                    }
+                    if .shared_view_key != "" {
+                        code_editor_set_cursor(.shared_view_key, .split_restore_rline - 1, .split_restore_rcol - 1)
+                    }
+                    .active_pane = .split_restore_pane
+                    store.SyncPaneViews()
+                    if .active_view_key != "" && .tab >= 0 && .tab < .tabs.len() {
+                        store.SyncCursor(.active_view_key)
+                        store.SyncByteMeta()
+                    }
+                    .split_restore_pending = false
+                }
                 }
             }
         }
@@ -3476,7 +3951,60 @@ store EditorStore {
                             rarr = rarr + "{\"path\":\"" + json_escape(r.path) + "\",\"title\":\"" + json_escape(r.title) + "\"}"
                             j = j + 1
                         }
-                        body = body + ",\"recents\":[" + rarr + "]}"
+                        body = body + ",\"recents\":[" + rarr + "]"
+                        // PLAN-043: backward-compatible dual-pane layout & per-pane cursors.
+                        var sp_json str = "{\"open\":false,\"ratio\":" + .split_ratio.str() + ",\"active_pane\":0,\"left\":[],\"left_active\":\"\",\"left_line\":1,\"left_col\":1,\"right\":[],\"right_active\":\"\",\"right_line\":1,\"right_col\":1}"
+                        if .split_open {
+                            var slarr str = ""
+                            var slact_p str = ""
+                            var sl_ln int = 1
+                            var sl_cl int = 1
+                            for ld in .left_docs {
+                                var lj int = 0
+                                while lj < .tabs.len() {
+                                    if .tabs[lj].doc_id == ld && .tabs[lj].path != "" {
+                                        if slarr != "" { slarr = slarr + "," }
+                                        slarr = slarr + "\"" + json_escape(.tabs[lj].path) + "\""
+                                        if ld == .left_active_doc {
+                                            slact_p = .tabs[lj].path
+                                            sl_ln = .tabs[lj].cline
+                                            sl_cl = .tabs[lj].ccol
+                                        }
+                                    }
+                                    lj = lj + 1
+                                }
+                            }
+                            var srarr str = ""
+                            var sract_p str = ""
+                            var sr_ln int = 1
+                            var sr_cl int = 1
+                            for rd in .right_docs {
+                                var rj int = 0
+                                while rj < .tabs.len() {
+                                    if .tabs[rj].doc_id == rd && .tabs[rj].path != "" {
+                                        if srarr != "" { srarr = srarr + "," }
+                                        srarr = srarr + "\"" + json_escape(.tabs[rj].path) + "\""
+                                        if rd == .right_active_doc {
+                                            sract_p = .tabs[rj].path
+                                            sr_ln = .tabs[rj].cline
+                                            sr_cl = .tabs[rj].ccol
+                                            for rv in .right_views {
+                                                let rvdid int = rv.doc_id ?? 0
+                                                if rvdid == rd {
+                                                    let rln int = rv.cline ?? 1
+                                                    let rcl int = rv.ccol ?? 1
+                                                    sr_ln = rln
+                                                    sr_cl = rcl
+                                                }
+                                            }
+                                        }
+                                    }
+                                    rj = rj + 1
+                                }
+                            }
+                            sp_json = "{\"open\":true,\"ratio\":" + .split_ratio.str() + ",\"active_pane\":" + .active_pane.str() + ",\"left\":[" + slarr + "],\"left_active\":\"" + json_escape(slact_p) + "\",\"left_line\":" + sl_ln.str() + ",\"left_col\":" + sl_cl.str() + ",\"right\":[" + srarr + "],\"right_active\":\"" + json_escape(sract_p) + "\",\"right_line\":" + sr_ln.str() + ",\"right_col\":" + sr_cl.str() + "}"
+                        }
+                        body = body + ",\"split\":" + sp_json + "}"
                         try {
                             write_text(.session_path, body).wait
                         } catch {
@@ -6317,12 +6845,88 @@ store EditorStore {
             }
             if can_start {
                 .close_queue = []
-                var qi int = 0
-                while qi < .tabs.len() {
-                    if .tabs[qi].doc_id != .tab_ctx_doc {
-                        .close_queue.push(.tabs[qi].doc_id)
+                if .split_open {
+                    var grp []int = .left_docs
+                    var other []int = .right_docs
+                    if .active_pane == 1 {
+                        grp = .right_docs
+                        other = .left_docs
                     }
-                    qi = qi + 1
+                    var keep_in_grp []int = []
+                    for gd in grp {
+                        if gd == .tab_ctx_doc {
+                            keep_in_grp.push(gd)
+                        } else {
+                            var also_other bool = false
+                            for od in other {
+                                if od == gd { also_other = true }
+                            }
+                            if also_other {
+                                // Shared doc: just unbind/remove from active pane without M5 confirm.
+                                var gi int = -1
+                                var gj int = 0
+                                while gj < .tabs.len() {
+                                    if .tabs[gj].doc_id == gd { gi = gj }
+                                    gj = gj + 1
+                                }
+                                if .active_pane == 1 {
+                                    var nrv = []
+                                    for rv in .right_views {
+                                        let rv_did int = rv.doc_id ?? 0
+                                        if rv_did == gd {
+                                            .find_req_seq = .find_req_seq + 1
+                                            let rv_k str = rv.view_key ?? ""
+                                            let rv_gen int = rv.gen ?? 0
+                                            let rv_id int = rv.view_id ?? 0
+                                            let ureq str = "{\"v\":1,\"action\":\"view_unbind\",\"request_id\":" + .find_req_seq.str() + ",\"doc_id\":" + rv_did.str() + ",\"gen\":" + rv_gen.str() + ",\"view_id\":" + rv_id.str() + "}"
+                                            code_editor_search(rv_k, ureq)
+                                        } else {
+                                            nrv.push(rv)
+                                        }
+                                    }
+                                    .right_views = nrv
+                                } else {
+                                    if gi >= 0 {
+                                    for rv2 in .right_views {
+                                        let rv2_did int = rv2.doc_id ?? 0
+                                        if rv2_did == gd {
+                                            let ok str = .tabs[gi].key
+                                            let rv2_gen int = rv2.gen ?? 0
+                                            let rv2_vk str = rv2.view_key ?? ""
+                                            .find_req_seq = .find_req_seq + 1
+                                            let ureq2 str = "{\"v\":1,\"action\":\"view_unbind\",\"request_id\":" + .find_req_seq.str() + ",\"doc_id\":" + rv2_did.str() + ",\"gen\":" + rv2_gen.str() + "}"
+                                            code_editor_search(ok, ureq2)
+                                            .tabs[gi].key = rv2_vk
+                                            .tabs[gi].src = ""
+                                        }
+                                    }
+                                    var nrv2 = []
+                                    for rv3 in .right_views {
+                                        let rv3_did int = rv3.doc_id ?? 0
+                                        if rv3_did != gd { nrv2.push(rv3) }
+                                    }
+                                    .right_views = nrv2
+                                    }
+                                }
+                            } else {
+                                .close_queue.push(gd)
+                            }
+                        }
+                    }
+                    if .active_pane == 1 {
+                        .right_docs = keep_in_grp
+                    } else {
+                        .left_docs = keep_in_grp
+                    }
+                    store.SyncPaneViews()
+                } else {
+                    var qi int = 0
+                    while qi < .tabs.len() {
+                        if .tabs[qi].doc_id != .tab_ctx_doc {
+                            .close_queue.push(.tabs[qi].doc_id)
+                        }
+                        qi = qi + 1
+                    }
                 }
                 .close_many_active = true
                 if .tab != tidx {
@@ -7197,6 +7801,7 @@ store EditorStore {
             let can_fwd bool = .nav_forward_count > 0
             let can_comment bool = .can_comment_active
             let can_shared bool = .shared_view_open
+            let can_split bool = .split_open
             let can_mc_exit bool = .cursor_count > 1
             var items = [
                 {id: "file.new", label: "新建文件", groupId: "file", groupLabel: "文件", keywords: ["new", "untitled", "新建", "空文件"], shortcut: "Ctrl+N", disabled: false, icon: "file-plus"},
@@ -7252,6 +7857,14 @@ store EditorStore {
                 {id: "view.open-shared-view", label: "在共享视图中打开", groupId: "view", groupLabel: "视图", keywords: ["shared view", "split", "dual view", "共享视图", "分栏"], shortcut: "Ctrl+\\", disabled: !has_tab, icon: ""},
                 {id: "view.focus-shared-view", label: "切换共享视图焦点", groupId: "view", groupLabel: "视图", keywords: ["focus shared", "switch pane", "焦点", "切换焦点"], shortcut: "F6", disabled: !can_shared, icon: ""},
                 {id: "view.close-shared-view", label: "关闭共享视图", groupId: "view", groupLabel: "视图", keywords: ["close shared", "关闭共享视图"], shortcut: "", disabled: !can_shared, icon: ""},
+                {id: "view.focus-left-pane", label: "聚焦左栏", groupId: "view", groupLabel: "视图", keywords: ["focus left", "left pane", "左栏"], shortcut: "Ctrl+1", disabled: !can_split, icon: ""},
+                {id: "view.focus-right-pane", label: "聚焦右栏", groupId: "view", groupLabel: "视图", keywords: ["focus right", "right pane", "右栏"], shortcut: "Ctrl+2", disabled: !can_split, icon: ""},
+                {id: "view.move-tab-right", label: "将标签移至右栏", groupId: "view", groupLabel: "视图", keywords: ["move right", "split right", "移至右栏"], shortcut: "Ctrl+Alt+ArrowRight", disabled: !has_tab, icon: ""},
+                {id: "view.move-tab-left", label: "将标签移至左栏", groupId: "view", groupLabel: "视图", keywords: ["move left", "移至左栏"], shortcut: "Ctrl+Alt+ArrowLeft", disabled: !can_split, icon: ""},
+                {id: "view.split-widen-left", label: "加宽左栏", groupId: "view", groupLabel: "视图", keywords: ["widen left", "resize split", "加宽左栏"], shortcut: "", disabled: !can_split, icon: ""},
+                {id: "view.split-widen-right", label: "加宽右栏", groupId: "view", groupLabel: "视图", keywords: ["widen right", "resize split", "加宽右栏"], shortcut: "", disabled: !can_split, icon: ""},
+                {id: "view.split-reset-ratio", label: "重置分栏比例", groupId: "view", groupLabel: "视图", keywords: ["reset split", "重置分栏"], shortcut: "", disabled: !can_split, icon: ""},
+                {id: "view.merge-panes", label: "合并双栏", groupId: "view", groupLabel: "视图", keywords: ["merge panes", "unsplit", "合并双栏"], shortcut: "", disabled: !can_split, icon: ""},
                 {id: "view.tab-next", label: "下一标签", groupId: "view", groupLabel: "视图", keywords: ["next tab", "下一标签"], shortcut: "Ctrl+Tab", disabled: !can_multi, icon: ""},
                 {id: "view.tab-prev", label: "上一标签", groupId: "view", groupLabel: "视图", keywords: ["prev tab", "上一标签"], shortcut: "Ctrl+Shift+Tab", disabled: !can_multi, icon: ""},
                 {id: "view.switch-tab", label: "切换标签", groupId: "view", groupLabel: "视图", keywords: ["switch tab", "切换标签"], shortcut: "Ctrl+D", disabled: !can_multi, icon: ""},
@@ -7452,18 +8065,16 @@ store EditorStore {
         }
 
         .PaletteDispatchCommand(cmd_id str) -> {
+            let qa str = pal_queued_action(cmd_id)
+            if qa != "" {
+                .nav_queued_action = qa
+                .nav_queued = true
+                return
+            }
             if cmd_id == "file.new" { store.ActNew() }
             else if cmd_id == "file.open" { store.ActOpen() }
             else if cmd_id == "file.save" { store.ActSave() }
             else if cmd_id == "file.save-as" { store.ActSaveAs() }
-            else if cmd_id == "file.close-tab" {
-                .nav_queued_action = "cmd:close_active"
-                .nav_queued = true
-            }
-            else if cmd_id == "tab.close-others" {
-                .nav_queued_action = "cmd:close_others"
-                .nav_queued = true
-            }
             else if cmd_id == "view.reopen-closed" { store.ReopenLastClosed() }
             else if cmd_id == "file.quit" { store.ActQuit() }
             else if cmd_id == "edit.undo" { store.ActUndo() }
@@ -7472,7 +8083,11 @@ store EditorStore {
             else if cmd_id == "edit.copy" { store.ActCopy() }
             else if cmd_id == "edit.paste" { store.ActPaste() }
             else if cmd_id == "edit.select-all" { store.ActSelectAll() }
-            else if cmd_id == "edit.eol-lf" { store.EolConvertRequest("lf") }
+            else { store.PaletteDispatchViewDiff(cmd_id) }
+        }
+
+        .PaletteDispatchViewDiff(cmd_id str) -> {
+            if cmd_id == "edit.eol-lf" { store.EolConvertRequest("lf") }
             else if cmd_id == "edit.eol-crlf" { store.EolConvertRequest("crlf") }
             else if cmd_id == "edit.eol-cr" { store.EolConvertRequest("cr") }
             else if cmd_id == "edit.find" { store.FindOpen() }
@@ -7480,96 +8095,12 @@ store EditorStore {
             else if cmd_id == "edit.find-next" { store.FindNext() }
             else if cmd_id == "edit.find-prev" { store.FindPrev() }
             else if cmd_id == "edit.goto-line" { store.GotoOpen() }
-            else if cmd_id == "edit.goto-symbol" {
-                .nav_queued_action = "open_symbols"
-                .nav_queued = true
-            }
-            else if cmd_id == "nav.back" {
-                .nav_queued_action = "back"
-                .nav_queued = true
-            }
-            else if cmd_id == "nav.forward" {
-                .nav_queued_action = "forward"
-                .nav_queued = true
-            }
             else if cmd_id == "search.find-in-files" { store.FifOpen() }
             else if cmd_id == "view.toggle-wrap" { store.PrefToggleWrap() }
             else if cmd_id == "view.toggle-line-numbers" { store.PrefToggleLineNumbers() }
             else if cmd_id == "view.toggle-whitespace" { store.PrefToggleWhitespace() }
             else if cmd_id == "view.console" { store.ActConsole() }
             else if cmd_id == "view.fold" { store.ActFold() }
-            else if cmd_id == "edit.toggle-comment" {
-                .nav_queued_action = "struct:toggle_comment"
-                .nav_queued = true
-            }
-            else if cmd_id == "edit.indent-lines" {
-                .nav_queued_action = "struct:indent"
-                .nav_queued = true
-            }
-            else if cmd_id == "edit.outdent-lines" {
-                .nav_queued_action = "struct:outdent"
-                .nav_queued = true
-            }
-            else if cmd_id == "edit.move-lines-up" {
-                .nav_queued_action = "struct:move_up"
-                .nav_queued = true
-            }
-            else if cmd_id == "edit.move-lines-down" {
-                .nav_queued_action = "struct:move_down"
-                .nav_queued = true
-            }
-            else if cmd_id == "edit.duplicate-lines-down" {
-                .nav_queued_action = "struct:duplicate_down"
-                .nav_queued = true
-            }
-            else if cmd_id == "edit.goto-bracket" {
-                .nav_queued_action = "struct:bracket_match"
-                .nav_queued = true
-            }
-            else if cmd_id == "edit.mc-add-next" {
-                .nav_queued_action = "mc:add_next"
-                .nav_queued = true
-            }
-            else if cmd_id == "edit.mc-select-all" {
-                .nav_queued_action = "mc:select_all"
-                .nav_queued = true
-            }
-            else if cmd_id == "edit.mc-add-above" {
-                .nav_queued_action = "mc:add_above"
-                .nav_queued = true
-            }
-            else if cmd_id == "edit.mc-add-below" {
-                .nav_queued_action = "mc:add_below"
-                .nav_queued = true
-            }
-            else if cmd_id == "edit.mc-col-down" {
-                .nav_queued_action = "mc:col_down"
-                .nav_queued = true
-            }
-            else if cmd_id == "edit.mc-exit" {
-                .nav_queued_action = "mc:exit"
-                .nav_queued = true
-            }
-            else if cmd_id == "view.fold-at-cursor" {
-                .nav_queued_action = "struct:fold"
-                .nav_queued = true
-            }
-            else if cmd_id == "view.unfold-at-cursor" {
-                .nav_queued_action = "struct:unfold"
-                .nav_queued = true
-            }
-            else if cmd_id == "view.open-shared-view" {
-                .nav_queued_action = "view:open_shared"
-                .nav_queued = true
-            }
-            else if cmd_id == "view.focus-shared-view" {
-                .nav_queued_action = "view:focus_shared"
-                .nav_queued = true
-            }
-            else if cmd_id == "view.close-shared-view" {
-                .nav_queued_action = "view:close_shared"
-                .nav_queued = true
-            }
             else if cmd_id == "view.tab-next" { store.TabNext() }
             else if cmd_id == "view.tab-prev" { store.TabPrev() }
             else if cmd_id == "view.switch-tab" { store.ActSwitchTab() }
@@ -7612,6 +8143,10 @@ store EditorStore {
                 } else if cmd_id == "edit.mc-exit" && .cursor_count > 1 {
                     allowed = true
                 } else if (cmd_id == "view.focus-shared-view" || cmd_id == "view.close-shared-view") && .shared_view_open {
+                    allowed = true
+                } else if cmd_id == "view.move-tab-right" && has_tab {
+                    allowed = true
+                } else if (cmd_id == "view.focus-left-pane" || cmd_id == "view.focus-right-pane" || cmd_id == "view.move-tab-left" || cmd_id == "view.split-widen-left" || cmd_id == "view.split-widen-right" || cmd_id == "view.split-reset-ratio" || cmd_id == "view.merge-panes") && .split_open {
                     allowed = true
                 } else if cmd_id == "edit.toggle-comment" && .can_comment_active {
                     allowed = true
@@ -8239,6 +8774,9 @@ store EditorStore {
                 } else if act.starts_with("mc:") {
                     let mop str = act.substr(3, act.len() - 3)
                     store.McOp(mop)
+                } else if act.starts_with("split:") {
+                    let spop str = act.substr(6, act.len() - 6)
+                    store.SplitOp(spop)
                 } else if act.starts_with("struct:") {
                     let sop str = act.substr(7, act.len() - 7)
                     store.StructOp(sop)
@@ -8523,6 +9061,499 @@ store EditorStore {
                 if st == "rejected" && code == "unsupported_paged" {
                     .big_hint = "大文件/分页文档：多光标已禁用"
                     console_log("mc: blocked (unsupported_paged)")
+                }
+            }
+            .console = console_lines()
+        }
+
+        // ---- PLAN-043: Dual-pane layout, group sync, and commands ----
+        .SyncSplitLayout -> {
+            var r int = .split_ratio
+            if r < 30 { r = 30 }
+            if r > 70 { r = 70 }
+            let lp int = (r + 5) / 10
+            var lpc int = lp
+            if lpc < 3 { lpc = 3 }
+            if lpc > 7 { lpc = 7 }
+            let rpc int = 10 - lpc
+            .split_ratio = lpc * 10
+            .split_left_style = "w-" + lpc.str() + "/10 h-full"
+            .split_right_style = "w-" + rpc.str() + "/10 h-full"
+        }
+
+        .SyncPaneViews -> {
+            // 1. Prune missing doc_ids from left_docs and right_docs.
+            var nleft []int = []
+            for ld in .left_docs {
+                var found bool = false
+                for t in .tabs {
+                    if t.doc_id == ld { found = true }
+                }
+                if found {
+                    var dup bool = false
+                    for ex in nleft {
+                        if ex == ld { dup = true }
+                    }
+                    if !dup { nleft.push(ld) }
+                }
+            }
+            var nright []int = []
+            for rd in .right_docs {
+                var found bool = false
+                for t in .tabs {
+                    if t.doc_id == rd { found = true }
+                }
+                if found {
+                    var dup bool = false
+                    for ex in nright {
+                        if ex == rd { dup = true }
+                    }
+                    if !dup { nright.push(rd) }
+                }
+            }
+            if !.split_open {
+                for t in .tabs {
+                    var in_l bool = false
+                    for ex in nleft {
+                        if ex == t.doc_id { in_l = true }
+                    }
+                    if !in_l { nleft.push(t.doc_id) }
+                }
+                nright = []
+            } else {
+                // Ensure every open tab belongs to at least one group.
+                for t in .tabs {
+                    var anywhere bool = false
+                    for ex in nleft {
+                        if ex == t.doc_id { anywhere = true }
+                    }
+                    for ex in nright {
+                        if ex == t.doc_id { anywhere = true }
+                    }
+                    if !anywhere {
+                        if .active_pane == 1 {
+                            nright.push(t.doc_id)
+                        } else {
+                            nleft.push(t.doc_id)
+                        }
+                    }
+                }
+                if nright.len() == 0 {
+                    .split_open = false
+                    .active_pane = 0
+                } else if nleft.len() == 0 {
+                    nleft = nright
+                    nright = []
+                    .left_active_doc = .right_active_doc
+                    .split_open = false
+                    .active_pane = 0
+                }
+            }
+            .left_docs = nleft
+            .right_docs = nright
+
+            // 2. Unbind stale right_views no longer shared across both panes.
+            var keep_rv = []
+            for rv in .right_views {
+                let rv_did int = rv.doc_id ?? 0
+                var still_l bool = false
+                var still_r bool = false
+                for ld in .left_docs {
+                    if ld == rv_did { still_l = true }
+                }
+                for rd in .right_docs {
+                    if rd == rv_did { still_r = true }
+                }
+                if .split_open && still_l && still_r {
+                    keep_rv.push(rv)
+                } else {
+                    .find_req_seq = .find_req_seq + 1
+                    let rv_k str = rv.view_key ?? ""
+                    let rv_gen int = rv.gen ?? 0
+                    let rv_id int = rv.view_id ?? 0
+                    let ureq str = "{\"v\":1,\"action\":\"view_unbind\",\"request_id\":" + .find_req_seq.str() + ",\"doc_id\":" + rv_did.str() + ",\"gen\":" + rv_gen.str() + ",\"view_id\":" + rv_id.str() + "}"
+                    code_editor_search(rv_k, ureq)
+                }
+            }
+            .right_views = keep_rv
+
+            // 3. Resolve Left active doc & metadata.
+            var lidx int = -1
+            if .left_docs.len() > 0 {
+                var lfound bool = false
+                for ld in .left_docs {
+                    if ld == .left_active_doc { lfound = true }
+                }
+                if !lfound {
+                    let ld0 int = .left_docs[0]
+                    .left_active_doc = ld0
+                }
+                var li int = 0
+                while li < .tabs.len() {
+                    if .tabs[li].doc_id == .left_active_doc { lidx = li }
+                    li = li + 1
+                }
+            } else {
+                .left_active_doc = 0
+            }
+            if lidx >= 0 {
+                .left_active_key = .tabs[lidx].key
+                .left_active_readonly = .tabs[lidx].readonly
+                .left_active_lang = detect_doc_lang(.tabs[lidx].manual_lang, .tabs[lidx].path)
+            } else {
+                .left_active_key = ""
+                .left_active_lang = "plain"
+                .left_active_readonly = false
+            }
+
+            // 4. Resolve Right active doc & secondary view binding (if split open).
+            var ridx int = -1
+            if .split_open && .right_docs.len() > 0 {
+                var rfound bool = false
+                for rd in .right_docs {
+                    if rd == .right_active_doc { rfound = true }
+                }
+                if !rfound {
+                    let rd0 int = .right_docs[0]
+                    .right_active_doc = rd0
+                }
+                var ri int = 0
+                while ri < .tabs.len() {
+                    if .tabs[ri].doc_id == .right_active_doc { ridx = ri }
+                    ri = ri + 1
+                }
+            } else {
+                .right_active_doc = 0
+            }
+
+            if .split_open && ridx >= 0 {
+                let rdid int = .tabs[ridx].doc_id
+                let rgen int = .tabs[ridx].gen
+                let rkey str = .tabs[ridx].key
+                var is_shared bool = false
+                for ld in .left_docs {
+                    if ld == rdid { is_shared = true }
+                }
+                .shared_view_open = true
+                .shared_view_doc_key = rkey
+                .shared_view_doc_id = rdid
+                .shared_view_gen = rgen
+                .shared_view_title = .tabs[ridx].title
+                .shared_view_lang = detect_doc_lang(.tabs[ridx].manual_lang, .tabs[ridx].path)
+                .shared_view_readonly = .tabs[ridx].readonly
+                if is_shared {
+                    var rv_found bool = false
+                    var rv_k str = ""
+                    var rv_id int = 0
+                    for rv in .right_views {
+                        let rvdid int = rv.doc_id ?? 0
+                        let rvgen int = rv.gen ?? 0
+                        if rvdid == rdid && rvgen == rgen {
+                            rv_found = true
+                            let rvk2 str = rv.view_key ?? ""
+                            let rvi2 int = rv.view_id ?? 0
+                            rv_k = rvk2
+                            rv_id = rvi2
+                        }
+                    }
+                    if !rv_found {
+                        store.EnsureDocOpen(ridx)
+                        let seq int = .next_shared_view_seq
+                        .next_shared_view_seq = seq + 1
+                        let vkey str = rkey + "#sv" + seq.str()
+                        .find_req_seq = .find_req_seq + 1
+                        let breq str = "{\"v\":1,\"action\":\"view_bind\",\"request_id\":" + .find_req_seq.str() + ",\"doc_key\":\"" + json_escape(rkey) + "\",\"view_key\":\"" + json_escape(vkey) + "\",\"doc_id\":" + rdid.str() + ",\"gen\":" + rgen.str() + "}"
+                        let raw str = code_editor_search(vkey, breq)
+                        if raw != "" {
+                            let v = json.to_value(raw)
+                            let st str = v.status ?? ""
+                            .shared_last_status = st
+                            .shared_last_code = v.code ?? ""
+                            if st == "ok" {
+                                rv_k = vkey
+                                rv_id = v.view_id ?? 0
+                                .right_views.push({doc_id: rdid, gen: rgen, view_key: rv_k, view_id: rv_id, doc_key: rkey, cline: .tabs[ridx].cline, ccol: .tabs[ridx].ccol})
+                            }
+                        }
+                    }
+                    .shared_view_key = rv_k
+                    .shared_view_id = rv_id
+                    .right_cb_token = rv_id
+                } else {
+                    .shared_view_key = rkey
+                    .shared_view_id = 0
+                    .right_cb_token = 0 - rdid
+                }
+            } else {
+                .shared_view_open = false
+                .shared_view_key = ""
+                .shared_view_doc_key = ""
+                .shared_view_doc_id = 0
+                .shared_view_gen = 0
+                .shared_view_id = 0
+                .shared_view_title = ""
+                .shared_view_lang = ""
+                .shared_view_readonly = false
+                .right_cb_token = 0
+            }
+
+            // 5. Build pre-computed tab strip arrays for both panes.
+            store.SyncPaneTabs()
+
+            // 6. Enforce canonical focus invariant.
+                if .split_open && .active_pane == 1 && ridx >= 0 {
+                .tab = ridx
+                .active_key = .tabs[ridx].key
+                .active_view_key = .shared_view_key
+                .title_active = .tabs[ridx].title
+                .path_active = .tabs[ridx].path
+                .pane_label = "右栏"
+            } else {
+                if lidx >= 0 {
+                .tab = lidx
+                .active_key = .tabs[lidx].key
+                .active_view_key = .tabs[lidx].key
+                .title_active = .tabs[lidx].title
+                .path_active = .tabs[lidx].path
+                if .split_open {
+                    .pane_label = "左栏"
+                } else {
+                    .pane_label = ""
+                }
+                } else {
+                .pane_label = ""
+                }
+            }
+        }
+
+        .SyncPaneTabs -> {
+            var litems = []
+            for ld in .left_docs {
+                var tj int = 0
+                while tj < .tabs.len() {
+                    if .tabs[tj].doc_id == ld {
+                        var lbl str = .tabs[tj].title
+                        if .tabs[tj].dirty { lbl = lbl + " *" }
+                        let sty str = pane_tab_style(ld == .left_active_doc, .active_pane == 0)
+                        litems.push({idx: tj, doc_id: ld, label: lbl, style: sty})
+                    }
+                    tj = tj + 1
+                }
+            }
+            .left_tab_items = litems
+
+            var ritems = []
+            for rd in .right_docs {
+                var tj2 int = 0
+                while tj2 < .tabs.len() {
+                    if .tabs[tj2].doc_id == rd {
+                        var lbl2 str = .tabs[tj2].title
+                        if .tabs[tj2].dirty { lbl2 = lbl2 + " *" }
+                        let sty2 str = pane_tab_style(rd == .right_active_doc, .active_pane == 1)
+                        ritems.push({idx: tj2, doc_id: rd, label: lbl2, style: sty2})
+                    }
+                    tj2 = tj2 + 1
+                }
+            }
+            .right_tab_items = ritems
+        }
+
+        .SplitOp(op str) -> {
+            .split_last_op = op
+            .split_last_status = "ok"
+            .split_last_code = ""
+            var do_layout bool = false
+            var do_sync bool = false
+            var do_focus bool = false
+            var do_cursor bool = false
+            var do_mc bool = false
+            var do_save bool = false
+            if op == "focus_left" {
+                if !.split_open {
+                    .split_last_status = "rejected"
+                    .split_last_code = "split_not_open"
+                    return
+                }
+                .active_pane = 0
+                do_sync = true
+                do_focus = true
+                do_cursor = true
+                do_mc = true
+                do_save = true
+            }
+            if op == "focus_right" {
+                if !.split_open {
+                    .split_last_status = "rejected"
+                    .split_last_code = "split_not_open"
+                    return
+                }
+                .active_pane = 1
+                do_sync = true
+                do_focus = true
+                do_cursor = true
+                do_mc = true
+                do_save = true
+            }
+            if op == "move_right" {
+                if .tab_count <= 0 || .tab < 0 || .tab >= .tabs.len() {
+                    .split_last_status = "rejected"
+                    .split_last_code = "no_tab"
+                    return
+                }
+                let mdid int = .tabs[.tab].doc_id
+                if !.split_open && .tabs.len() <= 1 {
+                    store.ActOpenSharedView()
+                    return
+                }
+                var nleft []int = []
+                if !.split_open {
+                    .split_open = true
+                    do_layout = true
+                    for t in .tabs {
+                        if t.doc_id != mdid { nleft.push(t.doc_id) }
+                    }
+                } else {
+                    for ld in .left_docs {
+                        if ld != mdid { nleft.push(ld) }
+                    }
+                }
+                var in_r bool = false
+                for rd in .right_docs {
+                    if rd == mdid { in_r = true }
+                }
+                if !in_r { .right_docs.push(mdid) }
+                .left_docs = nleft
+                .right_active_doc = mdid
+                .active_pane = 1
+                do_sync = true
+                do_cursor = true
+                do_save = true
+            }
+            if op == "move_left" {
+                if !.split_open || .right_active_doc == 0 {
+                    .split_last_status = "rejected"
+                    .split_last_code = "split_not_open"
+                    return
+                }
+                let mdid int = .right_active_doc
+                var nright []int = []
+                for rd in .right_docs {
+                    if rd != mdid { nright.push(rd) }
+                }
+                var in_l bool = false
+                for ld in .left_docs {
+                    if ld == mdid { in_l = true }
+                }
+                if !in_l { .left_docs.push(mdid) }
+                .right_docs = nright
+                .left_active_doc = mdid
+                .active_pane = 0
+                do_sync = true
+                do_cursor = true
+                do_save = true
+            }
+            if op == "widen_left" {
+                .split_ratio = .split_ratio + 10
+                do_layout = true
+                do_save = true
+            }
+            if op == "widen_right" {
+                .split_ratio = .split_ratio - 10
+                do_layout = true
+                do_save = true
+            }
+            if op == "reset_ratio" {
+                .split_ratio = 50
+                do_layout = true
+                do_save = true
+            }
+            if op == "merge" {
+                if !.split_open {
+                    return
+                }
+                for rd in .right_docs {
+                    var in_l bool = false
+                    for ld in .left_docs {
+                        if ld == rd { in_l = true }
+                    }
+                    if !in_l { .left_docs.push(rd) }
+                }
+                .right_docs = []
+                .right_active_doc = 0
+                .split_open = false
+                .active_pane = 0
+                do_sync = true
+                do_focus = true
+                do_cursor = true
+                do_save = true
+            }
+            if op == "close_left_active" {
+                if .left_active_doc != 0 {
+                    var li int = -1
+                    var lj int = 0
+                    while lj < .tabs.len() {
+                        if .tabs[lj].doc_id == .left_active_doc { li = lj }
+                        lj = lj + 1
+                    }
+                    if li >= 0 {
+                        .active_pane = 0
+                        store.SyncPaneViews()
+                        store.CloseTab(li)
+                    }
+                }
+            }
+            if do_layout {
+                store.SyncSplitLayout()
+            }
+            if do_sync {
+                store.SyncPaneViews()
+            }
+            if do_focus && .active_view_key != "" && .tab >= 0 && .tab < .tabs.len() {
+                .find_req_seq = .find_req_seq + 1
+                if .active_pane == 1 && .shared_view_id > 0 {
+                    let freq str = "{\"v\":1,\"action\":\"view_focus\",\"request_id\":" + .find_req_seq.str() + ",\"doc_id\":" + .shared_view_doc_id.str() + ",\"gen\":" + .shared_view_gen.str() + ",\"view_id\":" + .shared_view_id.str() + "}"
+                    code_editor_search(.active_view_key, freq)
+                } else {
+                    let freq str = "{\"v\":1,\"action\":\"view_focus\",\"request_id\":" + .find_req_seq.str() + ",\"doc_id\":" + .tabs[.tab].doc_id.str() + ",\"gen\":" + .tabs[.tab].gen.str() + "}"
+                    code_editor_search(.active_view_key, freq)
+                }
+            }
+            if do_cursor && .active_view_key != "" {
+                store.SyncCursor(.active_view_key)
+                store.SyncByteMeta()
+            }
+            if do_mc {
+                store.McOp("state")
+            }
+            if do_save {
+                store.SessionSave()
+            }
+            .console = console_lines()
+        }
+
+        .LeftTabActivate(li) -> {
+            if li >= 0 && li < .left_tab_items.len() {
+                .active_pane = 0
+                let item = .left_tab_items[li]
+                let ldi int = item.doc_id ?? 0
+                .left_active_doc = ldi
+                store.SyncPaneViews()
+                if .tab >= 0 && .tab < .tabs.len() {
+                    store.ActivateAt(.tab)
+                }
+            }
+            .console = console_lines()
+        }
+
+        .RightTabActivate(ri) -> {
+            if ri >= 0 && ri < .right_tab_items.len() {
+                .active_pane = 1
+                let item = .right_tab_items[ri]
+                let rdi int = item.doc_id ?? 0
+                .right_active_doc = rdi
+                store.SyncPaneViews()
+                if .tab >= 0 && .tab < .tabs.len() {
+                    store.ActivateAt(.tab)
                 }
             }
             .console = console_lines()
