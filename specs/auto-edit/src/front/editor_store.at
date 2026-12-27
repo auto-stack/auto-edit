@@ -523,6 +523,21 @@ store EditorStore {
         var struct_last_code str = ""
         var struct_last_mode str = ""
         var struct_last_op str = ""
+        // PLAN-041: shared document & independent view state.
+        var shared_view_open bool = false
+        var shared_view_key str = ""
+        var shared_view_doc_key str = ""
+        var shared_view_doc_id int = 0
+        var shared_view_gen int = 0
+        var shared_view_id int = 0
+        var shared_view_title str = ""
+        var shared_view_lang str = ""
+        var shared_view_readonly bool = false
+        var active_pane int = 0
+        var active_view_key str = ""
+        var next_shared_view_seq int = 1
+        var shared_last_status str = ""
+        var shared_last_code str = ""
         // PLAN-011 T-02: diff 视图状态面（SD-01 契约）。diff_open=根视图
         // 全幅态开关（tabs 编辑区条件替换，tab 集零扰动）；diff_rows=
         // 渲染就绪显示行（d_lo/d_ro=字符串行号，缺席侧 ""——视图零条件
@@ -916,6 +931,9 @@ store EditorStore {
         NavExecuteJump, NavPendingTick, NavBack, NavForward,
         // PLAN-040: Line editing & code structure operations.
         StructOp(str),
+        // PLAN-041: Shared document & independent view operations.
+        ActOpenSharedView, ActToggleSharedFocus, ActCloseSharedView,
+        SharedSrcChanged(int), SharedCursorMoved(int), SyncActiveViewKey,
     }
 
     on {
@@ -1460,6 +1478,214 @@ store EditorStore {
             } catch e {}
         }
 
+        // PLAN-041: keep active_view_key aligned with the focused pane.
+        .SyncActiveViewKey -> {
+            if .shared_view_open && .active_pane == 1 && .shared_view_key != "" {
+                .active_view_key = .shared_view_key
+            } else {
+                .active_view_key = .active_key
+            }
+        }
+        // PLAN-041: open a secondary independent view bound to the active document.
+        .ActOpenSharedView -> {
+            .shared_last_status = ""
+            .shared_last_code = ""
+            if .tab_count <= 0 || .tab < 0 || .tab >= .tabs.len() || .tabs[.tab].kind != "file" || .tabs[.tab].state != "ready" {
+                .shared_last_status = "rejected"
+                .shared_last_code = "no_ready_document"
+                .console = console_lines()
+                return
+            }
+            store.EnsureDocOpen(.tab)
+            let dkey str = .tabs[.tab].key
+            let did int = .tabs[.tab].doc_id
+            let dgen int = .tabs[.tab].gen
+            let dtitle str = .tabs[.tab].title
+            let dro bool = .tabs[.tab].readonly
+            if .shared_view_open {
+                if .shared_view_doc_id == did && .shared_view_gen == dgen {
+                    .active_pane = 1
+                    store.SyncActiveViewKey()
+                    .find_req_seq = .find_req_seq + 1
+                    let freq str = "{\"v\":1,\"action\":\"view_focus\",\"request_id\":" + .find_req_seq.str() + ",\"doc_id\":" + did.str() + ",\"gen\":" + dgen.str() + ",\"view_id\":" + .shared_view_id.str() + "}"
+                    code_editor_search(.shared_view_key, freq)
+                    store.SyncCursor(.shared_view_key)
+                    .shared_last_status = "ok"
+                    .shared_last_code = "already_open"
+                    .console = console_lines()
+                    return
+                }
+                let old_sv_key str = .shared_view_key
+                let old_sv_id int = .shared_view_id
+                let old_sv_did int = .shared_view_doc_id
+                let old_sv_gen int = .shared_view_gen
+                .find_req_seq = .find_req_seq + 1
+                let ureq str = "{\"v\":1,\"action\":\"view_unbind\",\"request_id\":" + .find_req_seq.str() + ",\"doc_id\":" + old_sv_did.str() + ",\"gen\":" + old_sv_gen.str() + ",\"view_id\":" + old_sv_id.str() + "}"
+                code_editor_search(old_sv_key, ureq)
+                .shared_view_open = false
+                .shared_view_key = ""
+                .shared_view_doc_key = ""
+                .shared_view_doc_id = 0
+                .shared_view_gen = 0
+                .shared_view_id = 0
+                .shared_view_title = ""
+                .shared_view_lang = ""
+                .shared_view_readonly = false
+            }
+            let seq int = .next_shared_view_seq
+            .next_shared_view_seq = seq + 1
+            let vkey str = dkey + "#sv" + seq.str()
+            .find_req_seq = .find_req_seq + 1
+            let req str = "{\"v\":1,\"action\":\"view_bind\",\"request_id\":" + .find_req_seq.str() + ",\"doc_key\":\"" + json_escape(dkey) + "\",\"view_key\":\"" + json_escape(vkey) + "\",\"doc_id\":" + did.str() + ",\"gen\":" + dgen.str() + "}"
+            let raw str = code_editor_search(vkey, req)
+            if raw != "" {
+                let v = json.to_value(raw)
+                let st str = v.status ?? ""
+                .shared_last_status = st
+                .shared_last_code = v.code ?? ""
+                if st == "ok" {
+                    .shared_view_open = true
+                    .shared_view_key = vkey
+                    .shared_view_doc_key = dkey
+                    .shared_view_doc_id = did
+                    .shared_view_gen = dgen
+                    .shared_view_id = v.view_id ?? 0
+                    .shared_view_title = dtitle
+                    .shared_view_lang = .lang_active
+                    .shared_view_readonly = dro
+                    .active_pane = 1
+                    store.SyncActiveViewKey()
+                    .find_req_seq = .find_req_seq + 1
+                    let freq str = "{\"v\":1,\"action\":\"view_focus\",\"request_id\":" + .find_req_seq.str() + ",\"doc_id\":" + did.str() + ",\"gen\":" + dgen.str() + ",\"view_id\":" + .shared_view_id.str() + "}"
+                    code_editor_search(.shared_view_key, freq)
+                    store.SyncCursor(.shared_view_key)
+                }
+            }
+            .console = console_lines()
+        }
+        // PLAN-041: toggle focus between primary and secondary shared view (F6).
+        .ActToggleSharedFocus -> {
+            if .shared_view_open {
+                if .active_pane == 1 {
+                    .active_pane = 0
+                } else {
+                    .active_pane = 1
+                }
+                store.SyncActiveViewKey()
+                let tkey str = .active_view_key
+                if tkey != "" {
+                    .find_req_seq = .find_req_seq + 1
+                    if .active_pane == 1 {
+                        let freq str = "{\"v\":1,\"action\":\"view_focus\",\"request_id\":" + .find_req_seq.str() + ",\"doc_id\":" + .shared_view_doc_id.str() + ",\"gen\":" + .shared_view_gen.str() + ",\"view_id\":" + .shared_view_id.str() + "}"
+                        code_editor_search(tkey, freq)
+                    } else {
+                        var pdid int = 0
+                        var pgen int = 0
+                        if .tab >= 0 && .tab < .tabs.len() {
+                            pdid = .tabs[.tab].doc_id
+                            pgen = .tabs[.tab].gen
+                        }
+                        let freq str = "{\"v\":1,\"action\":\"view_focus\",\"request_id\":" + .find_req_seq.str() + ",\"doc_id\":" + pdid.str() + ",\"gen\":" + pgen.str() + "}"
+                        code_editor_search(tkey, freq)
+                    }
+                    store.SyncCursor(tkey)
+                }
+            }
+            .console = console_lines()
+        }
+        // PLAN-041: close only the secondary shared view (never discard drafts or prompt M5 confirm).
+        .ActCloseSharedView -> {
+            if .shared_view_open {
+                let sv_key str = .shared_view_key
+                let sv_id int = .shared_view_id
+                let sv_did int = .shared_view_doc_id
+                let sv_gen int = .shared_view_gen
+                .find_req_seq = .find_req_seq + 1
+                let ureq str = "{\"v\":1,\"action\":\"view_unbind\",\"request_id\":" + .find_req_seq.str() + ",\"doc_id\":" + sv_did.str() + ",\"gen\":" + sv_gen.str() + ",\"view_id\":" + sv_id.str() + "}"
+                let raw str = code_editor_search(sv_key, ureq)
+                if raw != "" {
+                    let v = json.to_value(raw)
+                    .shared_last_status = v.status ?? ""
+                    .shared_last_code = v.code ?? ""
+                }
+                .shared_view_open = false
+                .shared_view_key = ""
+                .shared_view_doc_key = ""
+                .shared_view_doc_id = 0
+                .shared_view_gen = 0
+                .shared_view_id = 0
+                .shared_view_title = ""
+                .shared_view_lang = ""
+                .shared_view_readonly = false
+                .active_pane = 0
+                store.SyncActiveViewKey()
+                if .active_key != "" {
+                    var pdid int = 0
+                    var pgen int = 0
+                    if .tab >= 0 && .tab < .tabs.len() {
+                        pdid = .tabs[.tab].doc_id
+                        pgen = .tabs[.tab].gen
+                    }
+                    .find_req_seq = .find_req_seq + 1
+                    let freq str = "{\"v\":1,\"action\":\"view_focus\",\"request_id\":" + .find_req_seq.str() + ",\"doc_id\":" + pdid.str() + ",\"gen\":" + pgen.str() + "}"
+                    code_editor_search(.active_key, freq)
+                    store.SyncCursor(.active_key)
+                }
+            }
+            .console = console_lines()
+        }
+        // PLAN-041: secondary view edit callback; drops stale view_id silently.
+        .SharedSrcChanged(vid int) -> {
+            if !.shared_view_open || vid != .shared_view_id {
+                return
+            }
+            .edits = .edits + 1
+            .startup_blank_key = ""
+            .active_pane = 1
+            store.SyncActiveViewKey()
+            var target_idx int = -1
+            var ti int = 0
+            while ti < .tabs.len() {
+                if .tabs[ti].doc_id == .shared_view_doc_id && .tabs[ti].gen == .shared_view_gen {
+                    target_idx = ti
+                    break
+                }
+                ti = ti + 1
+            }
+            if target_idx >= 0 && target_idx < .tabs.len() {
+                if .tabs[target_idx].state == "ready" && .tabs[target_idx].kind == "file" {
+                    .tabs[target_idx].dirty = true
+                    .tabs[target_idx].draft_pending = true
+                    if !.draft_dirty_any {
+                        .draft_tick = 2
+                    }
+                    .draft_dirty_any = true
+                }
+                store.DiffBufLiveMark(target_idx)
+            }
+            if .bench_frame_enabled {
+                .fprobe_begin = frame.begin_ms()
+                .fprobe_present = frame.present_ms()
+                .fprobe_n = .fprobe_n + 1
+            }
+            store.ApeDocDidChange()
+            .console = console_lines()
+        }
+        // PLAN-041: secondary view cursor callback; drops stale view_id silently.
+        .SharedCursorMoved(vid int) -> {
+            if !.shared_view_open || vid != .shared_view_id {
+                return
+            }
+            if .bench_frame_enabled {
+                .fprobe_begin = frame.begin_ms()
+                .fprobe_present = frame.present_ms()
+                .fprobe_n = .fprobe_n + 1
+            }
+            .active_pane = 1
+            store.SyncActiveViewKey()
+            store.SyncCursor(.shared_view_key)
+            .console = console_lines()
+        }
         // PLAN-034: ensure the host-side managed document registration for
         // tab i (idempotent; creates an empty core for new/untitled docs).
         .EnsureDocOpen(i) -> {
@@ -1493,6 +1719,7 @@ store EditorStore {
                 .active_key = .tabs[i].key
                 .title_active = .tabs[i].title
                 .path_active = .tabs[i].path
+                store.SyncActiveViewKey()
                 let k str = .tabs[i].kind
                 .active_tab_kind = k
                 .load_key = ""
@@ -1534,7 +1761,10 @@ store EditorStore {
         // Plan 428 + PLAN-040: 按光标最内层区域折叠切换（空行/第 1 行保留旧第 2 行回退兼容）。
         .ActFold -> {
             if .tab_count > 0 && .tab >= 0 && .tab < .tabs.len() && .tabs[.tab].kind == "file" && .tabs[.tab].loaded {
-                let key str = .tabs[.tab].key
+                var key str = .active_view_key
+                if key == "" {
+                    key = .tabs[.tab].key
+                }
                 let doc_id int = .tabs[.tab].doc_id
                 let gen int = .tabs[.tab].gen
                 .find_req_seq = .find_req_seq + 1
@@ -1555,8 +1785,12 @@ store EditorStore {
                     }
                 }
             } else {
-                code_editor_fold_toggle(.active_key, 2)
-                .fold_hidden = code_editor_fold_hidden_count(.active_key)
+                var fkey str = .active_view_key
+                if fkey == "" {
+                    fkey = .active_key
+                }
+                code_editor_fold_toggle(fkey, 2)
+                .fold_hidden = code_editor_fold_hidden_count(fkey)
             }
             .console = console_lines()
         }
@@ -1603,6 +1837,10 @@ store EditorStore {
                 .fprobe_n = .fprobe_n + 1
             }
             if i >= 0 && i < .tabs.len() {
+                if i == .tab {
+                    .active_pane = 0
+                    store.SyncActiveViewKey()
+                }
                 store.SyncCursor(.tabs[i].key)
             }
             .console = console_lines()
@@ -1951,6 +2189,8 @@ store EditorStore {
                 } else {
                     .tab = -1
                     .active_key = ""
+                    .active_view_key = ""
+                    .active_pane = 0
                     .title_active = ""
                     .path_active = ""
                     .active_tab_kind = "file"
@@ -1975,6 +2215,38 @@ store EditorStore {
         }
         .CloseTab(i) -> {
             if i >= 0 && i < .tabs.len() {
+                if .shared_view_open && .tabs[i].doc_id == .shared_view_doc_id && .tabs[i].gen == .shared_view_gen {
+                    let old_key str = .tabs[i].key
+                    let prom_key str = .shared_view_key
+                    let pdid int = .tabs[i].doc_id
+                    let pgen int = .tabs[i].gen
+                    .find_req_seq = .find_req_seq + 1
+                    let ureq str = "{\"v\":1,\"action\":\"view_unbind\",\"request_id\":" + .find_req_seq.str() + ",\"doc_id\":" + pdid.str() + ",\"gen\":" + pgen.str() + "}"
+                    code_editor_search(old_key, ureq)
+                    .tabs[i].key = prom_key
+                    .tabs[i].src = ""
+                    .shared_view_open = false
+                    .shared_view_key = ""
+                    .shared_view_doc_key = ""
+                    .shared_view_doc_id = 0
+                    .shared_view_gen = 0
+                    .shared_view_id = 0
+                    .shared_view_title = ""
+                    .shared_view_lang = ""
+                    .shared_view_readonly = false
+                    .active_pane = 0
+                    if i == .tab {
+                        .active_key = prom_key
+                    }
+                    store.SyncActiveViewKey()
+                    .find_req_seq = .find_req_seq + 1
+                    let freq str = "{\"v\":1,\"action\":\"view_focus\",\"request_id\":" + .find_req_seq.str() + ",\"doc_id\":" + pdid.str() + ",\"gen\":" + pgen.str() + "}"
+                    code_editor_search(prom_key, freq)
+                    store.SyncCursor(prom_key)
+                    console_log("promoted shared view to primary tab")
+                    .console = console_lines()
+                    return
+                }
                 if .tabs[i].dirty {
                     .confirm_idx = i
                     .confirm_doc = .tabs[i].doc_id
@@ -2094,8 +2366,12 @@ store EditorStore {
         .DoCut -> {
             if .can_edit_active {
                 if .tab >= 0 && .tab < .tabs.len() {
-                    if code_editor_selection_len(.active_key) > 0 {
-                        let ok bool = code_editor_cut(.active_key)
+                    var vkey str = .active_view_key
+                    if vkey == "" {
+                        vkey = .active_key
+                    }
+                    if code_editor_selection_len(vkey) > 0 {
+                        let ok bool = code_editor_cut(vkey)
                         if ok {
                             .tabs[.tab].dirty = true
                             .tabs[.tab].draft_pending = true
@@ -2105,7 +2381,7 @@ store EditorStore {
                             .draft_dirty_any = true
                             .clip_hint = ""
                             store.DiffBufLiveMark(.tab)
-                            store.SyncCursor(.active_key)
+                            store.SyncCursor(vkey)
                             console_log("cut")
                         } else {
                             .clip_hint = "剪贴板写入未确认，已保留原文"
@@ -2127,7 +2403,11 @@ store EditorStore {
         .DoCopy -> {
             if .tab >= 0 && .tab < .tabs.len() {
                 if .tabs[.tab].kind == "file" {
-                    let ok bool = code_editor_copy(.active_key)
+                    var vkey str = .active_view_key
+                    if vkey == "" {
+                        vkey = .active_key
+                    }
+                    let ok bool = code_editor_copy(vkey)
                     if ok {
                         .clip_hint = ""
                     } else {
@@ -2140,7 +2420,11 @@ store EditorStore {
         .DoPaste -> {
             if .can_edit_active {
                 if .tab >= 0 && .tab < .tabs.len() {
-                    let ok bool = code_editor_paste(.active_key)
+                    var vkey str = .active_view_key
+                    if vkey == "" {
+                        vkey = .active_key
+                    }
+                    let ok bool = code_editor_paste(vkey)
                     if ok {
                         .tabs[.tab].dirty = true
                         .tabs[.tab].draft_pending = true
@@ -2150,7 +2434,7 @@ store EditorStore {
                         .draft_dirty_any = true
                         .clip_hint = ""
                         store.DiffBufLiveMark(.tab)
-                        store.SyncCursor(.active_key)
+                        store.SyncCursor(vkey)
                         console_log("paste")
                     } else {
                         .clip_hint = "剪贴板读取失败或为空，未粘贴"
@@ -2170,8 +2454,12 @@ store EditorStore {
         .CtxSelectAll -> {
             .ctx_open = false
             if .tab_count > 0 {
-                code_editor_select_all(.active_key)
-                .sel = code_editor_selection_len(.active_key)
+                var vkey str = .active_view_key
+                if vkey == "" {
+                    vkey = .active_key
+                }
+                code_editor_select_all(vkey)
+                .sel = code_editor_selection_len(vkey)
             }
             console_log("ctx select all")
             .console = console_lines()
@@ -2732,7 +3020,10 @@ store EditorStore {
         .FindSendQuery(action, reanchor) -> {
             if .tab_count > 0 && .tab >= 0 && .tab < .tab_count {
                 if .tabs[.tab].kind == "file" {
-                    let key str = .tabs[.tab].key
+                    var key str = .active_view_key
+                    if key == "" {
+                        key = .tabs[.tab].key
+                    }
                     let doc_id int = .tabs[.tab].doc_id
                     let gen int = .tabs[.tab].gen
                     .find_req_seq = .find_req_seq + 1
@@ -2808,7 +3099,10 @@ store EditorStore {
 
         .FindNext -> {
             if .tab_count > 0 && .tab >= 0 && .tab < .tab_count && .find_query != "" {
-                let key str = .tabs[.tab].key
+                var key str = .active_view_key
+                if key == "" {
+                    key = .tabs[.tab].key
+                }
                 let doc_id int = .tabs[.tab].doc_id
                 let gen int = .tabs[.tab].gen
                 .find_req_seq = .find_req_seq + 1
@@ -2822,7 +3116,10 @@ store EditorStore {
 
         .FindPrev -> {
             if .tab_count > 0 && .tab >= 0 && .tab < .tab_count && .find_query != "" {
-                let key str = .tabs[.tab].key
+                var key str = .active_view_key
+                if key == "" {
+                    key = .tabs[.tab].key
+                }
                 let doc_id int = .tabs[.tab].doc_id
                 let gen int = .tabs[.tab].gen
                 .find_req_seq = .find_req_seq + 1
@@ -2849,7 +3146,10 @@ store EditorStore {
             .find_query_gen = .find_query_gen + 1
             if .tab_count > 0 && .tab >= 0 && .tab < .tab_count {
                 if .tabs[.tab].kind == "file" {
-                    let key str = .tabs[.tab].key
+                    var key str = .active_view_key
+                    if key == "" {
+                        key = .tabs[.tab].key
+                    }
                     let doc_id int = .tabs[.tab].doc_id
                     let gen int = .tabs[.tab].gen
                     let req str = "{\"v\":1,\"action\":\"clear\",\"doc_id\":" + doc_id.str() + ",\"gen\":" + gen.str() + "}"
@@ -2877,7 +3177,10 @@ store EditorStore {
         .GotoConfirm -> {
             if .tab_count > 0 && .tab >= 0 && .tab < .tab_count && .tabs[.tab].kind == "file" {
                 store.NavCaptureCurrent()
-                let key str = .tabs[.tab].key
+                var key str = .active_view_key
+                if key == "" {
+                    key = .tabs[.tab].key
+                }
                 let doc_id int = .tabs[.tab].doc_id
                 let gen int = .tabs[.tab].gen
                 .find_req_seq = .find_req_seq + 1
@@ -5807,9 +6110,13 @@ store EditorStore {
         .ActUndo -> {
             if .can_edit_active {
                 if .tab >= 0 && .tab < .tabs.len() {
-                    let ok bool = code_editor_undo(.active_key)
+                    var vkey str = .active_view_key
+                    if vkey == "" {
+                        vkey = .active_key
+                    }
+                    let ok bool = code_editor_undo(vkey)
                     if ok {
-                        store.SyncCursor(.active_key)
+                        store.SyncCursor(vkey)
                         store.DiffBufLiveMark(.tab)
                     }
                 }
@@ -5819,9 +6126,13 @@ store EditorStore {
         .ActRedo -> {
             if .can_edit_active {
                 if .tab >= 0 && .tab < .tabs.len() {
-                    let ok bool = code_editor_redo(.active_key)
+                    var vkey str = .active_view_key
+                    if vkey == "" {
+                        vkey = .active_key
+                    }
+                    let ok bool = code_editor_redo(vkey)
                     if ok {
-                        store.SyncCursor(.active_key)
+                        store.SyncCursor(vkey)
                         store.DiffBufLiveMark(.tab)
                     }
                 }
@@ -5830,8 +6141,12 @@ store EditorStore {
         }
         .ActSelectAll -> {
             if .tab_count > 0 {
-                code_editor_select_all(.active_key)
-                store.SyncCursor(.active_key)
+                var vkey str = .active_view_key
+                if vkey == "" {
+                    vkey = .active_key
+                }
+                code_editor_select_all(vkey)
+                store.SyncCursor(vkey)
             }
             console_log("select all")
             .console = console_lines()
@@ -6867,6 +7182,7 @@ store EditorStore {
             let can_back bool = .nav_back_count > 0
             let can_fwd bool = .nav_forward_count > 0
             let can_comment bool = .can_comment_active
+            let can_shared bool = .shared_view_open
             var items = [
                 {id: "file.new", label: "新建文件", groupId: "file", groupLabel: "文件", keywords: ["new", "untitled", "新建", "空文件"], shortcut: "Ctrl+N", disabled: false, icon: "file-plus"},
                 {id: "file.open", label: "打开文件…", groupId: "file", groupLabel: "文件", keywords: ["open", "file", "打开"], shortcut: "Ctrl+O", disabled: false, icon: "folder-open"},
@@ -6912,6 +7228,9 @@ store EditorStore {
                 {id: "view.fold", label: "折叠切换", groupId: "view", groupLabel: "视图", keywords: ["fold", "折叠"], shortcut: "", disabled: !has_tab, icon: ""},
                 {id: "view.fold-at-cursor", label: "折叠当前块", groupId: "view", groupLabel: "视图", keywords: ["fold", "fold block", "折叠当前", "折叠块"], shortcut: "Ctrl+Shift+[", disabled: !has_tab, icon: ""},
                 {id: "view.unfold-at-cursor", label: "展开当前块", groupId: "view", groupLabel: "视图", keywords: ["unfold", "expand", "展开当前", "展开块"], shortcut: "Ctrl+Shift+]", disabled: !has_tab, icon: ""},
+                {id: "view.open-shared-view", label: "在共享视图中打开", groupId: "view", groupLabel: "视图", keywords: ["shared view", "split", "dual view", "共享视图", "分栏"], shortcut: "Ctrl+\\", disabled: !has_tab, icon: ""},
+                {id: "view.focus-shared-view", label: "切换共享视图焦点", groupId: "view", groupLabel: "视图", keywords: ["focus shared", "switch pane", "焦点", "切换焦点"], shortcut: "F6", disabled: !can_shared, icon: ""},
+                {id: "view.close-shared-view", label: "关闭共享视图", groupId: "view", groupLabel: "视图", keywords: ["close shared", "关闭共享视图"], shortcut: "", disabled: !can_shared, icon: ""},
                 {id: "view.tab-next", label: "下一标签", groupId: "view", groupLabel: "视图", keywords: ["next tab", "下一标签"], shortcut: "Ctrl+Tab", disabled: !can_multi, icon: ""},
                 {id: "view.tab-prev", label: "上一标签", groupId: "view", groupLabel: "视图", keywords: ["prev tab", "上一标签"], shortcut: "Ctrl+Shift+Tab", disabled: !can_multi, icon: ""},
                 {id: "view.switch-tab", label: "切换标签", groupId: "view", groupLabel: "视图", keywords: ["switch tab", "切换标签"], shortcut: "Ctrl+D", disabled: !can_multi, icon: ""},
@@ -7116,8 +7435,14 @@ store EditorStore {
             else if cmd_id == "file.open" { store.ActOpen() }
             else if cmd_id == "file.save" { store.ActSave() }
             else if cmd_id == "file.save-as" { store.ActSaveAs() }
-            else if cmd_id == "file.close-tab" { store.ActCloseActive() }
-            else if cmd_id == "tab.close-others" { store.CloseOthersActive() }
+            else if cmd_id == "file.close-tab" {
+                .nav_queued_action = "cmd:close_active"
+                .nav_queued = true
+            }
+            else if cmd_id == "tab.close-others" {
+                .nav_queued_action = "cmd:close_others"
+                .nav_queued = true
+            }
             else if cmd_id == "view.reopen-closed" { store.ReopenLastClosed() }
             else if cmd_id == "file.quit" { store.ActQuit() }
             else if cmd_id == "edit.undo" { store.ActUndo() }
@@ -7188,6 +7513,18 @@ store EditorStore {
                 .nav_queued_action = "struct:unfold"
                 .nav_queued = true
             }
+            else if cmd_id == "view.open-shared-view" {
+                .nav_queued_action = "view:open_shared"
+                .nav_queued = true
+            }
+            else if cmd_id == "view.focus-shared-view" {
+                .nav_queued_action = "view:focus_shared"
+                .nav_queued = true
+            }
+            else if cmd_id == "view.close-shared-view" {
+                .nav_queued_action = "view:close_shared"
+                .nav_queued = true
+            }
             else if cmd_id == "view.tab-next" { store.TabNext() }
             else if cmd_id == "view.tab-prev" { store.TabPrev() }
             else if cmd_id == "view.switch-tab" { store.ActSwitchTab() }
@@ -7225,7 +7562,9 @@ store EditorStore {
                 var allowed bool = false
                 if cmd_id == "file.new" || cmd_id == "file.open" || cmd_id == "file.quick-open" || cmd_id == "file.quit" || cmd_id == "search.find-in-files" || cmd_id == "view.toggle-wrap" || cmd_id == "view.toggle-line-numbers" || cmd_id == "view.toggle-whitespace" || cmd_id == "view.console" || cmd_id == "diff.compare" {
                     allowed = true
-                } else if (cmd_id == "file.save" || cmd_id == "file.save-as" || cmd_id == "file.close-tab" || cmd_id == "edit.copy" || cmd_id == "edit.select-all" || cmd_id == "edit.find" || cmd_id == "edit.find-next" || cmd_id == "edit.find-prev" || cmd_id == "edit.goto-line" || cmd_id == "edit.goto-symbol" || cmd_id == "edit.goto-bracket" || cmd_id == "view.fold" || cmd_id == "view.fold-at-cursor" || cmd_id == "view.unfold-at-cursor") && has_tab {
+                } else if (cmd_id == "file.save" || cmd_id == "file.save-as" || cmd_id == "file.close-tab" || cmd_id == "edit.copy" || cmd_id == "edit.select-all" || cmd_id == "edit.find" || cmd_id == "edit.find-next" || cmd_id == "edit.find-prev" || cmd_id == "edit.goto-line" || cmd_id == "edit.goto-symbol" || cmd_id == "edit.goto-bracket" || cmd_id == "view.fold" || cmd_id == "view.fold-at-cursor" || cmd_id == "view.unfold-at-cursor" || cmd_id == "view.open-shared-view") && has_tab {
+                    allowed = true
+                } else if (cmd_id == "view.focus-shared-view" || cmd_id == "view.close-shared-view") && .shared_view_open {
                     allowed = true
                 } else if cmd_id == "edit.toggle-comment" && .can_comment_active {
                     allowed = true
@@ -7494,7 +7833,10 @@ store EditorStore {
                 if !.tabs[.tab].loaded {
                     .palette_notice = "文件正在加载中，请稍候"
                 } else {
-                    let key str = .tabs[.tab].key
+                    var key str = .active_view_key
+                    if key == "" {
+                        key = .tabs[.tab].key
+                    }
                     let doc_id int = .tabs[.tab].doc_id
                     let gen int = .tabs[.tab].gen
                     let fp str = .tabs[.tab].path
@@ -7837,6 +8179,16 @@ store EditorStore {
                     store.NavBack()
                 } else if act == "forward" {
                     store.NavForward()
+                } else if act == "cmd:close_active" {
+                    store.ActCloseActive()
+                } else if act == "cmd:close_others" {
+                    store.CloseOthersActive()
+                } else if act == "view:open_shared" {
+                    store.ActOpenSharedView()
+                } else if act == "view:focus_shared" {
+                    store.ActToggleSharedFocus()
+                } else if act == "view:close_shared" {
+                    store.ActCloseSharedView()
                 } else if act.starts_with("struct:") {
                     let sop str = act.substr(7, act.len() - 7)
                     store.StructOp(sop)
@@ -7959,7 +8311,10 @@ store EditorStore {
                 .struct_last_code = "no_ready_document"
                 return
             }
-            let key str = .tabs[.tab].key
+            var key str = .active_view_key
+            if key == "" {
+                key = .tabs[.tab].key
+            }
             let doc_id int = .tabs[.tab].doc_id
             let gen int = .tabs[.tab].gen
             if op == "bracket_match" {

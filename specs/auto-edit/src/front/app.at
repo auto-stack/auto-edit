@@ -97,6 +97,10 @@ widget App {
         action (id: "view.fold",           handler: .ActFold,          title: "折叠切换")
         action (id: "view.fold-at-cursor", handler: .ActFoldAtCursor,  title: "折叠当前块", shortcut: "Ctrl+Shift+[", enabled_if: ".store.tab_count > 0")
         action (id: "view.unfold-at-cursor", handler: .ActUnfoldAtCursor, title: "展开当前块", shortcut: "Ctrl+Shift+]", enabled_if: ".store.tab_count > 0")
+        // PLAN-041: 共享文档与独立视图
+        action (id: "view.open-shared-view",  handler: .ActOpenSharedView,    title: "在共享视图中打开", shortcut: "Ctrl+\\", enabled_if: ".store.tab_count > 0")
+        action (id: "view.focus-shared-view", handler: .ActToggleSharedFocus, title: "切换共享视图焦点", shortcut: "F6", enabled_if: ".store.shared_view_open")
+        action (id: "view.close-shared-view", handler: .ActCloseSharedView,   title: "关闭共享视图", enabled_if: ".store.shared_view_open")
         // PLAN-011 T-03/T-04: diff 链四命令（工具菜单同源；F7/Shift+F7
         // 导航；Esc 关闭——Escape token 解析面烟测裁定，败则摘除注记）。
         action (id: "diff.compare", handler: .DiffOpen,  title: "比较文件…", icon: "git-compare", shortcut: "Ctrl+Alt+D")
@@ -215,6 +219,10 @@ widget App {
                             menubar-item (title: "折叠切换", icon: "chevrons-down-up") { onclick: .ActFold }
                             menubar-item (title: "折叠当前块", shortcut: "Ctrl+Shift+[", enabled: .store.tab_count > 0) { onclick: .ActFoldAtCursor }
                             menubar-item (title: "展开当前块", shortcut: "Ctrl+Shift+]", enabled: .store.tab_count > 0) { onclick: .ActUnfoldAtCursor }
+                            menubar-separator
+                            menubar-item (title: "在共享视图中打开", shortcut: "Ctrl+\\", enabled: .store.tab_count > 0) { onclick: .ActOpenSharedView }
+                            menubar-item (title: "切换共享视图焦点", shortcut: "F6", enabled: .store.shared_view_open) { onclick: .ActToggleSharedFocus }
+                            menubar-item (title: "关闭共享视图", enabled: .store.shared_view_open) { onclick: .ActCloseSharedView }
                         }
                     }
                     menubar-menu (value: "language") {
@@ -960,22 +968,61 @@ widget App {
                     }
 
                     if !.store.diff_open && .store.active_tab_kind != "plugin_tab" {
-                        for i, t in .store.tabs {
-                            if t.key == .store.active_key {
-                                // PLAN-013 T-02: 模式切换链——lang 按 big 态
-                                // 条件（lang_active 派生标量，SyncByteMeta
-                                // 重算；Ident 绑定已证面=search prop 同形；
-                                // plain=syntect 旁路+零语法 warm）；wrap 显式
-                                // false（T-00① 勘定现状恒 false=零动作注记，
-                                // 绑定防内核默认漂移；builder 默认 view.rs
-                                // :1921）。
-                                code_editor (key: t.key, lang: .store.lang_active, wrap: .store.pref_wrap, line_numbers: .store.pref_line_numbers, tab_width: .store.pref_tab_width, insert_spaces: .store.pref_insert_spaces, show_whitespace: .store.pref_whitespace, readonly: .store.editor_locked, style: "flex-1 w-full") {
-                                    content: t.src
-                                    // PLAN-035: single first-jump owner is explicit
-                                    // `code_editor_search` (no `search:` prop binding).
-                                    oninput: .SrcChanged(i)
-                                    oncursor: .CursorMoved(i)
-                                    oncontextmenu: .EditorCtx
+                        if !.store.shared_view_open {
+                            for i, t in .store.tabs {
+                                if t.key == .store.active_key {
+                                    // PLAN-013 T-02: 模式切换链——lang 按 big 态
+                                    // 条件（lang_active 派生标量，SyncByteMeta
+                                    // 重算；Ident 绑定已证面=search prop 同形；
+                                    // plain=syntect 旁路+零语法 warm）；wrap 显式
+                                    // false（T-00① 勘定现状恒 false=零动作注记，
+                                    // 绑定防内核默认漂移；builder 默认 view.rs
+                                    // :1921）。
+                                    code_editor (key: t.key, lang: .store.lang_active, wrap: .store.pref_wrap, line_numbers: .store.pref_line_numbers, tab_width: .store.pref_tab_width, insert_spaces: .store.pref_insert_spaces, show_whitespace: .store.pref_whitespace, readonly: .store.editor_locked, style: "flex-1 w-full") {
+                                        content: t.src
+                                        // PLAN-035: single first-jump owner is explicit
+                                        // `code_editor_search` (no `search:` prop binding).
+                                        oninput: .SrcChanged(i)
+                                        oncursor: .CursorMoved(i)
+                                        oncontextmenu: .EditorCtx
+                                    }
+                                }
+                            }
+                        }
+                        if .store.shared_view_open {
+                            row (style: "flex-1 w-full gap-1") {
+                                col (style: "flex-1 h-full") {
+                                    for i, t in .store.tabs {
+                                        if t.key == .store.active_key {
+                                            code_editor (key: t.key, lang: .store.lang_active, wrap: .store.pref_wrap, line_numbers: .store.pref_line_numbers, tab_width: .store.pref_tab_width, insert_spaces: .store.pref_insert_spaces, show_whitespace: .store.pref_whitespace, readonly: .store.editor_locked, style: "flex-1 w-full") {
+                                                content: t.src
+                                                oninput: .SrcChanged(i)
+                                                oncursor: .CursorMoved(i)
+                                                oncontextmenu: .EditorCtx
+                                            }
+                                        }
+                                    }
+                                }
+                                col (style: "flex-1 h-full") {
+                                    row (style: "h-7 items-center bg-muted/30 shrink-0 px-2 gap-2 w-full") {
+                                        text "${.store.shared_view_title}（共享视图）" {
+                                            style: "text-[11px] font-medium text-muted-foreground"
+                                        }
+                                        button (text: "切换焦点", variant: "text") {
+                                            onclick: .ActToggleSharedFocus
+                                            style: "h-5 px-1 text-[11px] text-muted-foreground ml-auto"
+                                        }
+                                        button (text: "×", variant: "text") {
+                                            onclick: .ActCloseSharedView
+                                            style: "h-5 px-1 text-[11px] text-muted-foreground"
+                                        }
+                                    }
+                                    code_editor (key: .store.shared_view_key, lang: .store.shared_view_lang, wrap: .store.pref_wrap, line_numbers: .store.pref_line_numbers, tab_width: .store.pref_tab_width, insert_spaces: .store.pref_insert_spaces, show_whitespace: .store.pref_whitespace, readonly: .store.shared_view_readonly, style: "flex-1 w-full") {
+                                        content: ""
+                                        oninput: .SharedSrcChanged(.store.shared_view_id)
+                                        oncursor: .SharedCursorMoved(.store.shared_view_id)
+                                        oncontextmenu: .EditorCtx
+                                    }
                                 }
                             }
                         }
@@ -1456,6 +1503,11 @@ widget App {
         .ActGotoBracket -> { store.StructOp("bracket_match") }
         .ActFoldAtCursor -> { store.StructOp("fold") }
         .ActUnfoldAtCursor -> { store.StructOp("unfold") }
+        .ActOpenSharedView -> { store.ActOpenSharedView() }
+        .ActToggleSharedFocus -> { store.ActToggleSharedFocus() }
+        .ActCloseSharedView -> { store.ActCloseSharedView() }
+        .SharedSrcChanged(vid) -> { store.SharedSrcChanged(vid) }
+        .SharedCursorMoved(vid) -> { store.SharedCursorMoved(vid) }
         .ActAbout -> { store.ActAbout() }
         .TreeToggle(id) -> { store.TreeToggle(id) }
         .TreeSelect(id) -> { store.TreeSelect(id) }
