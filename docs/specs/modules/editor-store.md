@@ -530,3 +530,16 @@ JSON 与 Python 本地包使用 `treesitter_query` 载荷绑定宿主内置 `jso
 - **`bracket_match`（只读跳转）**：支持 `()`、`[]`、`{}`；代码语言走 `mode: "syntax"` 跳过注释与字符串（含 Python 三引号、Rust 原始字符串与生命周期、JS 模板字符串），纯文本走 `mode: "text"` 回退。自动展开覆盖折叠并滚入视口，零脏态且经 `NavCaptureCurrent`/`NavCommitHistory("jump")` 接入统一导航历史栈。
 - **`fold_at_cursor`、`ActFold` 兼容与查找展开刷新**：`fold`/`unfold`/`toggle` 按 `FoldMap::innermost_region_containing(line)` 定位最内层区域且零脏态。`ActFold`（`view.fold` /「折叠切换」）改调 `fold_at_cursor(op: "toggle", allow_line2_fallback: true)` 保持既有测试兼容。`FindApplyResponse` 在活动文档且 `.fold_hidden > 0` 时刷新 `.fold_hidden`。
 - **Store 状态与队列化派发**：新增 `can_comment_active`、`struct_last_{status,code,mode,op}` 与 `StructOp(op str)`；`SyncByteMeta` 实时重算 `can_comment_active`。命令面板新增的 9 条命令经 `.nav_queued_action = "struct:<op>"` 入队由 `NavPendingTick` 消费（`let sop str = act.substr(7, act.len() - 7); store.StructOp(sop)`），避免 `PaletteInvoke` MIR 膨胀；`.StructOp` 内拒绝分支使用独立 `if st == "rejected"`（规避 `ace_source_prep.rs` `parse_block_form` 对 `} else if` 的整块未切分）。
+
+## 多光标与矩形选区契约（PLAN-042 / M7，SD-02）
+
+> 来源：PLAN-042（`auto-ui @ bb5bd74ec`、`auto-edit @ 2e38ea5`、`auto-lang @ 65a33ebc6a` 零源码变更）。
+> 验收：`specs/auto-edit/tests/m7_multi_cursor.py`（`av/rs × merged/split` 四格 `core` 5/5×4 全过，`av/merged full` 7/7 通过）。
+
+- **每视图独立状态（`core/multi_cursor.rs`）**：`MultiCursorState` 按视图保存次选区 `secondary`、视觉列锚点/端点 `column_anchor` / `column_head` 及单步撤销/重做元数据（`undo_meta` / `redo_meta`，上限 256，仅存选区与起止行号及每行 1 字节 EOL 编码 `0=LF / 1=CRLF / 2=CR`）。`normalize_selections` 钳位至 UTF-8 字符边界、按 `(start, end)` 排序并合并重叠/重复选区与相同光标。
+- **视觉列矩形选区**：`char_display_width`、`line_byte_to_vcol` 与 `vcol_to_line_byte` 精确处理 Tab 制表位（`tab_width`）、CJK/东亚宽字符与 Emoji（宽 2）、组合/零宽字符（宽 0）以及短行钳位至行尾，绝不拆分 UTF-8 字节或 CRLF。
+- **宿主协议（`code_editor_search`）**：新增 `mc_add_next`、`mc_select_all`（上限 10,000，实测支持 257 处）、`mc_add_above`、`mc_add_below`、`mc_col_up`/`down`/`left`/`right`、`mc_column_select`、`mc_exit`、`mc_state`。`probe` 输出 `cursor_count` 与前 32 项 `selections`（`{line, col, anchor, head}`）。
+- **单事务原子批量编辑与行尾保真**：`apply_multi_edits` 统一校验全部选区后以单一外包区间 `[first_start, last_end)` 执行单次 `start_change()..finish_change()`、单次 Rope `replace_bytes`、单次版本递增与单次 `notify_shared_edit(..., fs)`，形成**单个撤销/重做步骤**。`apply_buf` 与单视图 `undo`/`redo` 的 `restore_history_endings` 恢复缓冲区的精确 `LineEnding`，防止 `cosmic_text::Editor` 重放时丢失 `\r\n`。
+- **多行粘贴与行编辑联动**：多行粘贴在 `lines.len() == cursor_count && lines.len() > 1` 时按行一一分发，否则整段复用插入所有光标处。`structure.rs::execute_line_edit` 通过 `selected_line_indices` 收集全部选区覆盖行，支持多光标 `toggle_comment`/`indent`/`outdent`。
+- **与 `SharedDoc` 协作**：兄弟视图仅同步正文变化并调用 `remap_secondary_after_edit` 重定位自身次光标（不复制源视图的光标数）；跨视图单步 `Ctrl+Z` 回退整批多光标修改。
+- **应用层状态**：`editor_store.at` 新增 `cursor_count`、`mc_last_{op,status,code}` 与单一参数化 `.McOp(op str)`（路由至 `.active_view_key`，切页/清零标签/切换共享焦点时同步更新）；`status_bar.at` 在 `.store.cursor_count > 1` 时显示 `"${.store.cursor_count} 光标"`。

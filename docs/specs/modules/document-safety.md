@@ -158,3 +158,9 @@ IME 预编辑不改正文；提交替换选区形成一次可撤销修改，切�
 - **仅最后视图触发完整关闭**：`m5::document_close` 通过 `shared_doc::unbind_or_close_for_m5` 判断存活视图数；只要仍有其他视图绑定同一 `SharedDoc`，仅解绑当前视图并保持 `DOC_META`、后备文件与草稿存活。仅最后一个视图关闭时才执行 M5 脏页关闭确认、草稿清理、`reopen_stack` 入栈与文档释放。
 - **主标签关闭升格**：`CloseTab(i)` 关闭共享文档的主标签且副视图存活时，解绑旧主键、将 `.shared_view_key` 升格为 `.tabs[i].key`、置 `.tabs[i].src = ""`、收起双视图分栏并同步焦点与光标；完整保留脏态、草稿待写状态与 `draft_id`，跳过 M5 退出确认与 `reopen_stack`。
 - **已释放视图永久拒收**：每个视图解绑或关闭时其 `view_id` 永久登记于 `RELEASED_VIEW_IDS` 并标记 `core.mark_released()`。此后到达该视图的 UI 输入、`SharedSrcChanged(vid)` / `SharedCursorMoved(vid)` 过期回调及宿主 `view_*` 调用统一忽略或返回 `rejected`（`code: "view_released"`），绝不影响后续新绑定视图。
+
+### 12. 多光标整批校验、剪切确认与 IME 安全（PLAN-042 / M7，SD-03）
+
+- **整批前置校验与拒绝**：`apply_multi_edits` 在发生任何写入前校验全部选区非空、非重叠、位于 UTF-8 字符边界、文档非只读（`readonly`）、非分页（`unsupported_paged`）且低于大文件保护阈值（`protected_large`）。`mc_*` 请求携带 `expected_revision` 失配时返回 `rejected`（`code: "stale_revision"`），任意一项失败整批拒绝且正文/版本/撤销栈零变动。
+- **剪切写入确认**：多光标剪切 `cut_multi` 必须先获平台剪贴板 `clipboard.write_confirmed(&joined)` 确认，随后再以单事务原子删除全部选区；未确认时保留全部正文与选区。
+- **IME 主选区单次提交**：`ImeCommit` 与预编辑仅作用于主选区，完成后调用 `remap_secondary_after_edit` 重定位次选区，避免组合提交文字重复写入所有光标。

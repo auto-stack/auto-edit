@@ -1,12 +1,12 @@
 ---
 plan_id: PLAN-042
-status: executing
+status: execution_done
 feature_name: M7 多光标与矩形选区
 author: [Antigravity]
 created_at: 2026-12-27
 updated_at: 2026-12-27
 plan_revision: 1
-current_step: 1
+current_step: 8
 total_steps: 10
 supersedes_spec_components:
   - docs/specs/modules/actions-dsl.md
@@ -100,38 +100,59 @@ AutoLang / AutoUI、`code_editor_search`（`auto.widget.editor.search.v1`）、`
 
 | ID | owner_stage | 完成条件 | 必要证据 | 状态 |
 |---|---|---|---|---|
-| AC-01 | work | 9 项 `edit.mc-*` 动作、快捷键、状态栏 `N 光标` 与命令面板入口生效 | `m7_multi_cursor.py` V-01/V-06 | 待执行 |
-| AC-02 | work | 中文/emoji/Tab/短行列选择与上下加光标视觉列精确对齐、零拆分 UTF-8 | `m7_mc_column_select_*` + V-02 | 待执行 |
-| AC-03 | work | 257 处批量修改/删除/粘贴/行编辑形成单个撤销步骤，CRLF 保真 | `m7_mc_257_*` + V-01/V-06/V-07 | 待执行 |
-| AC-04 | work | 多行粘贴分配/复用正确、剪切须确认、重叠归一化、过期整批拒绝 | `m7_mc_overlap_*` / `m7_mc_multiline_*` + V-03 | 待执行 |
-| AC-05 | work | IME 预编辑与提交仅作用于主选区不重复写入次光标 | `m7_mc_ime_*` | 待执行 |
-| AC-06 | work | `Ctrl+D` 切页无回归；`Escape` 逐层退出（查找先于多光标）保留主光标 | V-04 | 待执行 |
-| AC-07 | work | 与 `SharedDoc` 协作时副视图仅同步正文不串光标，跨视图单步撤销一致 | `m7_mc_shared_doc_*` + V-05 | 待执行 |
-| AC-08 | work | `av`/`rs` × `merged`/`split` 四格通过、`av/merged full` 7/7、回归全绿、`check_full_read` green | nextest + 矩阵与回归汇总 | 待执行 |
+| AC-01 | work | 9 项 `edit.mc-*` 动作、快捷键、状态栏 `N 光标` 与命令面板入口生效 | `m7_multi_cursor.py` V-01/V-06 | 已验证 |
+| AC-02 | work | 中文/emoji/Tab/短行列选择与上下加光标视觉列精确对齐、零拆分 UTF-8 | `m7_mc_column_select_*` (0.756s) + V-02 | 已验证 |
+| AC-03 | work | 257 处批量修改/删除/粘贴/行编辑形成单个撤销步骤，CRLF 保真 | `m7_mc_257_*` (0.755s) / `m7_mc_crlf_*` (0.742s) + V-01/V-06/V-07 | 已验证 |
+| AC-04 | work | 多行粘贴分配/复用正确、剪切须确认、重叠归一化、过期整批拒绝 | `m7_mc_overlap_*` (0.724s) / `m7_mc_multiline_*` (0.725s) + V-03 | 已验证 |
+| AC-05 | work | IME 预编辑与提交仅作用于主选区不重复写入次光标 | `m7_mc_ime_*` (0.756s) | 已验证 |
+| AC-06 | work | `Ctrl+D` 切页无回归；`Escape` 逐层退出（查找先于多光标）保留主光标 | V-04 | 已验证 |
+| AC-07 | work | 与 `SharedDoc` 协作时副视图仅同步正文不串光标，跨视图单步撤销一致 | `m7_mc_shared_doc_*` (0.786s) + V-05 | 已验证 |
+| AC-08 | work | `av`/`rs` × `merged`/`split` 四格通过、`av/merged full` 7/7、回归全绿、`check_full_read` green | nextest 139/139 + 矩阵与回归汇总 | 已验证 |
 | AC-09 | review | 独立复核 AC-01～AC-08、SD-01～SD-03 与两仓 diff（零调试残留） | `docs/reviews/042-*.md` | 待复审 |
 | AC-10 | merge | 合入主线、报告、路线图计数→42、归档、链接与守卫清理 | 合入提交与清理回执 | 待合入 |
 
 ## 8. 执行步骤
 
 - [x] T-01 · work · 建 `edit-042` 六仓工作树与立项文档 `042-m7-multi-cursor-column-select.md`
-- [ ] T-02 · work · `auto-ui` · 新增 `core/multi_cursor.rs` 并接入 `mod.rs`/`search.rs`/`structure.rs`/`shared_doc.rs`/`render.rs`/`draw.rs`/`widget.rs`/`devtools.rs`/`mcp_server.rs` + 6 项单测
-- [ ] T-03 · work · `auto-ui` · nextest 验证（含 6 项 `m7_mc_*`）与离线构建 `auto-ui-tool.exe`
-- [ ] T-04 · work · `auto-edit` · `app.at` 增加 9 项动作/菜单/委托，`status_bar.at` 增 `N 光标`
-- [ ] T-05 · work · `auto-edit` · `editor_store.at` 增加 `.McOp(op str)`、`ActEscape` 分层退出与命令面板队列
-- [ ] T-06 · work · `auto-edit` · 编写并运行 `m7_multi_cursor.py`（`av/merged full` 7/7 + 四格 `core` 5/5×4）
-- [ ] T-07 · work · 回归 · `check_full_read`、PLAN-041 `av/rs`、PLAN-040 `av`、PLAN-039 `av`、PLAN-038 `av`、M6 daily/find `av`
-- [ ] T-08 · work · 更新规范增量 SD-01～SD-03 与计划实测证据
+- [x] T-02 · work · `auto-ui` · 新增 `core/multi_cursor.rs` 并接入 `mod.rs`/`search.rs`/`structure.rs`/`shared_doc.rs`/`render.rs`/`draw.rs`/`widget.rs`/`devtools.rs`/`mcp_server.rs` + 7 项单测（含 CRLF 单视图撤销/重做修复 `bb5bd74ec`）
+- [x] T-03 · work · `auto-ui` · nextest 验证 `139/139 PASS`（`45.215s`，含 7 项 `m7_mc_*` 均 `<= 0.786s`、`multi_cursor.rs` 零警告）与离线构建 `auto-ui-tool.exe`
+- [x] T-04 · work · `auto-edit` · `app.at` 增加 9 项动作/菜单/委托，`status_bar.at` 增 `N 光标`（`2e38ea5`）
+- [x] T-05 · work · `auto-edit` · `editor_store.at` 增加 `.McOp(op str)`、`ActEscape` 分层退出与命令面板队列（`2e38ea5`）
+- [x] T-06 · work · `auto-edit` · 编写并运行 `m7_multi_cursor.py`（`av/merged full` 7/7 + 四格 `core` 5/5×4 全过）
+- [x] T-07 · work · 回归 · `check_full_read` green、PLAN-041 `av/rs` 5/5×2、PLAN-040 `av` 4/5+V-01 复跑 1/1、PLAN-039 `av` 5/5、PLAN-038 `av` 5/5、M6 daily `av` 5/5、M6 find `av` 6/6
+- [x] T-08 · work · 更新规范增量 SD-01～SD-03 与计划实测证据
 - [ ] T-09 · review · 独立复审与文档核验，产 `docs/reviews/042-m7-multi-cursor-column-select-review.md`
 - [ ] T-10 · merge · `--ff-only` 合入、报告、路线图更新（归档计数→42）、归档与 `wt-guard` 清理
+
+### 实测证据汇总（T-02～T-08）
+
+- **提交**：`auto-ui codex/edit-042-auto-ui` @ `8df1cd30a` + `bb5bd74ec`（base `c1de06bdd`）；`auto-edit codex/plan-042` @ `2e38ea5`（base `9771743`）；`auto-lang` detached `65a33ebc6a`（零源码变更）。
+- **Unit nextest**：`cargo nextest run -p auto-ui-runtime --lib --filter-expr 'test(code_editor)' --build-jobs 2 --test-threads 2 --offline` → `Summary [  45.215s] 139 tests run: 139 passed, 1043 skipped`（7 项 `m7_mc_*`：`0.755s`、`0.756s`、`0.742s`、`0.756s`、`0.725s`、`0.724s`、`0.786s`）；`multi_cursor.rs` 0 编译警告。
+- **E2E 矩阵（`m7_multi_cursor.py`）**：
+  - `av/merged full`: **7/7**（`388.1s`，`m7_042_full_av_merged_20261227-130516.json`）
+  - `av/merged core`: **5/5**（`198.7s`，`m7_042_core_av_merged_20261227-131144.json`）
+  - `rs/merged core`: **5/5**（`631s`，`m7_042_core_rs_merged_20261227-131503.json`）
+  - `av/split core`: **5/5**（`201.7s`，`m7_042_core_av_split_20261227-132534.json`）
+  - `rs/split core`: **5/5**（`198.3s`，`m7_042_core_rs_split_20261227-132856.json`）
+- **回归汇总**：
+  - `m7_shared_document_views.py`: `av/merged core` **5/5**（`248.1s`）、`rs/merged core` **5/5**（`194.8s`）
+  - `m7_line_editing_structure.py`: `av/merged core` 4/5（首跑 V-01 第 291 行在 `wait_editor_ready` 后单次读取 `can_comment_active` 早于加载后元数据同步；后续 `Ctrl+/` 及 CRLF/缩进/撤销全部通过），单独复跑 V-01 **1/1**（`29.4s`，`can_comment_active=True for rust` 通过）
+  - `m7_symbols_navigation.py`: `av/merged core` **5/5**（`308.9s`）
+  - `m7_command_palette.py`: `av/merged core` **5/5**（`352.1s`）
+  - `m6_daily_editing.py`: `av/merged core` **5/5**（`350.2s`）
+  - `m6_find_replace.py`: `av/merged core` **6/6**（`514.6s`）
+  - `check_full_read`: `{"status": "green", "allowed": ["editor_store.at:2828 (EolConvert)"], "violations": []}`
+- **执行期修复**：首轮 `m7_multi_cursor.py`（3/7）检出 3 处测试脚本参数 bug（`autoui_code_editor_input op="key"` 参数名为 `code` 而非 `key_name`，及 V-02 `Ctrl+Alt+Shift+ArrowRight` 后缺少等待）和 1 处真实 CRLF 重做缺陷（`cosmic_text::Editor` 重放多行插入时将 `\r\n` 变为 `\n`，已通过 `HistorySelectionMeta` 记录每行 EOL 并在 `apply_buf` / `restore_history_endings` 恢复精确 `LineEnding`，提交 `bb5bd74ec`）。
 
 ## 9. 复审记录
 
 | 日期 | stage | 计划 | outcome | next | 说明 |
 |---|---|---|---|---|---|
 | 2026-12-27 | new | PLAN-042 r1 | pass | work | 依据路线图候选 042 与用户“继续”指令立项；`D:` 可用 179.52 GB，已建立 `edit-042` 六仓隔离工作树（`auto-lang @ 65a33ebc6a`）后进入执行。 |
+| 2026-12-27 | work | PLAN-042 r1 | done | review | `auto-ui @ bb5bd74ec`（139/139）、`auto-edit @ 2e38ea5`、四格矩阵与 full 7/7、全部回归与 `check_full_read` green，SD-01～SD-03 已落盘。 |
 
 ## 10. 待澄清事项
 
 | 责任 | 调查与解除条件 |
 |---|---|
-| `auto-ui` · T-03 | 验证 `auto-ui` 针对 detached `auto-lang @ 65a33ebc6a` 离线编译通过；若存在无关上游不兼容则评估回钉至 `abffd3a0fc`。 |
+| `auto-ui` · T-03 | **已解除**：`auto-ui` 针对 detached `auto-lang @ 65a33ebc6a` 离线编译通过，无需回钉或修改 `auto-lang`。 |
