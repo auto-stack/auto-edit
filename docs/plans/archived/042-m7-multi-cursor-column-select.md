@@ -1,12 +1,12 @@
 ---
 plan_id: PLAN-042
-status: reviewed
+status: archived
 feature_name: M7 多光标与矩形选区
 author: [Antigravity]
 created_at: 2026-12-27
 updated_at: 2026-12-27
 plan_revision: 1
-current_step: 9
+current_step: 10
 total_steps: 10
 supersedes_spec_components:
   - docs/specs/modules/actions-dsl.md
@@ -55,7 +55,7 @@ AutoLang / AutoUI、`code_editor_search`（`auto.widget.editor.search.v1`）、`
 
 ## 4. 需求分析与背景调查
 
-- **路线图来源**：[004-m5-m9-roadmap.md](../strategy/004-m5-m9-roadmap.md)「候选 042 · 多光标与矩形选区」。
+- **路线图来源**：[004-m5-m9-roadmap.md](../../strategy/004-m5-m9-roadmap.md)「候选 042 · 多光标与矩形选区」。
 - **起始基线**：`auto-edit main @ 9771743`、`auto-ui master @ c1de06bdd`、`auto-lang @ 65a33ebc6a`（`auto-down @ ec81459`、`auto-parser @ 1f0973b`、`auto-web @ f5ea253`）。
 - **前置依赖**：PLAN-035（匹配）、PLAN-040（行编辑）、PLAN-041（`SharedDoc` 视图隔离与 `FontSystem` 透传）。
 - **隔离工作树**：`D:/autostack/.wt/edit-042/`（`auto-edit codex/plan-042`、`auto-ui codex/edit-042-auto-ui` 及 4 个 detached 兄弟依赖树）。`PLAN-029` 保持暂停未动。
@@ -108,8 +108,8 @@ AutoLang / AutoUI、`code_editor_search`（`auto.widget.editor.search.v1`）、`
 | AC-06 | work | `Ctrl+D` 切页无回归；`Escape` 逐层退出（查找先于多光标）保留主光标 | V-04 | 已验证 |
 | AC-07 | work | 与 `SharedDoc` 协作时副视图仅同步正文不串光标，跨视图单步撤销一致 | `m7_mc_shared_doc_*` (0.786s) + V-05 | 已验证 |
 | AC-08 | work | `av`/`rs` × `merged`/`split` 四格通过、`av/merged full` 7/7、回归全绿、`check_full_read` green | nextest 139/139 + 矩阵与回归汇总 | 已验证 |
-| AC-09 | review | 独立复核 AC-01～AC-08、SD-01～SD-03 与两仓 diff（零调试残留） | [042-m7-multi-cursor-column-select-review.md](../reviews/042-m7-multi-cursor-column-select-review.md) | 通过 |
-| AC-10 | merge | 合入主线、报告、路线图计数→42、归档、链接与守卫清理 | 合入提交与清理回执 | 待合入 |
+| AC-09 | review | 独立复核 AC-01～AC-08、SD-01～SD-03 与两仓 diff（零调试残留） | [042-m7-multi-cursor-column-select-review.md](../../reviews/042-m7-multi-cursor-column-select-review.md) | 通过 |
+| AC-10 | merge | 合入主线、报告、路线图计数→42、归档、链接与守卫清理 | [042-m7-multi-cursor-column-select-report.md](../../reports/042-m7-multi-cursor-column-select-report.md) | 已合入归档 |
 
 ## 8. 执行步骤
 
@@ -122,7 +122,7 @@ AutoLang / AutoUI、`code_editor_search`（`auto.widget.editor.search.v1`）、`
 - [x] T-07 · work · 回归 · `check_full_read` green、PLAN-041 `av/rs` 5/5×2、PLAN-040 `av` 4/5+V-01 复跑 1/1、PLAN-039 `av` 5/5、PLAN-038 `av` 5/5、M6 daily `av` 5/5、M6 find `av` 6/6
 - [x] T-08 · work · 更新规范增量 SD-01～SD-03 与计划实测证据
 - [x] T-09 · review · 独立复审与文档核验，产 `docs/reviews/042-m7-multi-cursor-column-select-review.md`（`final pass`）
-- [ ] T-10 · merge · `--ff-only` 合入、报告、路线图更新（归档计数→42）、归档与 `wt-guard` 清理
+- [x] T-10 · merge · `--ff-only` 合入、报告、路线图更新（归档计数→42）、归档与 `wt-guard` 清理
 
 ### 实测证据汇总（T-02～T-08）
 
@@ -150,7 +150,8 @@ AutoLang / AutoUI、`code_editor_search`（`auto.widget.editor.search.v1`）、`
 |---|---|---|---|---|---|
 | 2026-12-27 | new | PLAN-042 r1 | pass | work | 依据路线图候选 042 与用户“继续”指令立项；`D:` 可用 179.52 GB，已建立 `edit-042` 六仓隔离工作树（`auto-lang @ 65a33ebc6a`）后进入执行。 |
 | 2026-12-27 | work | PLAN-042 r1 | done | review | `auto-ui @ bb5bd74ec`（139/139）、`auto-edit @ 2e38ea5`、四格矩阵与 full 7/7、全部回归与 `check_full_read` green，SD-01～SD-03 已落盘。 |
-| 2026-12-27 | review | PLAN-042 r1 | pass | merge | `review_scope: final`；复核两仓 diff、AC-01～AC-08 与 SD-01～SD-03 无阻塞项，详见 [042 复审记录](../reviews/042-m7-multi-cursor-column-select-review.md)。 |
+| 2026-12-27 | review | PLAN-042 r1 | pass | merge | `review_scope: final`；复核两仓 diff、AC-01～AC-08 与 SD-01～SD-03 无阻塞项，详见 [042 复审记录](../../reviews/042-m7-multi-cursor-column-select-review.md)。 |
+| 2026-12-27 | merge | PLAN-042 r1 | pass | archived | `auto-ui` 变基（`range-diff`: `8df1cd30a = eb46ebf42`, `bb5bd74ec = f0a4daad8`，变基后 `m7_mc_*` 7/7 `3.045s`）并 `--ff-only` 合入 `master @ f0a4daad8`；`auto-edit` `--ff-only` 合入 `main @ 6bf4b74`；报告见 [042 交付报告](../../reports/042-m7-multi-cursor-column-select-report.md)。 |
 
 ## 10. 待澄清事项
 
