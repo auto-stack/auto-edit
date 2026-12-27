@@ -1,12 +1,12 @@
 ---
 plan_id: PLAN-043
-status: reviewed
+status: archived
 feature_name: M7 双栏编辑与会话恢复
 author: [Antigravity]
 created_at: 2026-12-27
 updated_at: 2026-12-27
 plan_revision: 1
-current_step: 9
+current_step: 10
 total_steps: 10
 supersedes_spec_components:
   - docs/specs/modules/actions-dsl.md
@@ -58,7 +58,7 @@ AutoLang / AutoUI、`SharedDoc`（`view_bind`/`view_unbind`/`view_focus`）、`M
 
 ## 4. 需求分析与背景调查
 
-- **路线图来源**：[004-m5-m9-roadmap.md](../strategy/004-m5-m9-roadmap.md)「候选 043 · 双栏编辑与会话恢复」。
+- **路线图来源**：[004-m5-m9-roadmap.md](../../strategy/004-m5-m9-roadmap.md)「候选 043 · 双栏编辑与会话恢复」。
 - **起始基线**：`auto-edit main @ d476c88`、`auto-ui master @ f0a4daad8`、`auto-lang @ 65a33ebc6a`（`auto-down @ ec81459`、`auto-parser @ 1f0973b`、`auto-web @ f5ea253`）。
 - **前置依赖**：PLAN-036（关闭流程）、PLAN-039（导航）、PLAN-041（`SharedDoc`）、PLAN-042（多光标）。
 - **隔离工作树**：`D:/autostack/.wt/edit-043/`（`auto-edit codex/plan-043`、`auto-ui codex/edit-043-auto-ui` 及 4 个 detached 兄弟树）。`PLAN-029` 保持暂停未动。
@@ -112,8 +112,8 @@ AutoLang / AutoUI、`SharedDoc`（`view_bind`/`view_unbind`/`view_focus`）、`M
 | AC-05 | work | 栏宽调整与重启会话恢复（布局/比例/焦点/光标/草稿与磁盘内容）精确一致 | V-05（`w-6/10 | w-4/10`、`left (3,2)`、`right (2,3)`） | 通过 |
 | AC-06 | work | 缺失文件或旧版无 `split` 字段会话优雅回退，不覆盖草稿恢复内容 | V-05/V-07 | 通过 |
 | AC-07 | work | `av`/`rs` × `merged`/`split` 四格通过、`av/merged full` 7/7、全部回归与 `check_full_read` 全绿 | nextest `22/22` (`5.818s`) + `m7_dual_pane` `27/27` + 8 回归 `41/41` + `check_full_read` `green` | 通过 |
-| AC-08 | review | 独立复核 AC-01～AC-07、SD-01～SD-03 与两仓 diff（零调试残留） | [043-m7-dual-pane-session-restore-review.md](../reviews/043-m7-dual-pane-session-restore-review.md)（final `pass`） | 通过 |
-| AC-09 | merge | 合入主线、报告、路线图计数→43、归档、链接与守卫清理 | 合入提交与清理回执 | 待合入 |
+| AC-08 | review | 独立复核 AC-01～AC-07、SD-01～SD-03 与两仓 diff（零调试残留） | [043-m7-dual-pane-session-restore-review.md](../../reviews/043-m7-dual-pane-session-restore-review.md)（final `pass`） | 通过 |
+| AC-09 | merge | 合入主线、报告、路线图计数→43、归档、链接与守卫清理 | `auto-ui 4f4f61818`、`auto-edit 0a31d52` + [报告](../../reports/043-m7-dual-pane-session-restore-report.md) | 通过 |
 
 ## 8. 执行步骤
 
@@ -126,7 +126,7 @@ AutoLang / AutoUI、`SharedDoc`（`view_bind`/`view_unbind`/`view_focus`）、`M
 - [x] T-07 · work · 回归 · `check_full_read` `green`、PLAN-041 `av` 5/5（`192.4s`）/`rs` 5/5（`488.2s`）、PLAN-042 `av` 5/5（`187.1s`）、PLAN-040 `av` 5/5（`297.2s`）、PLAN-039 `av` 5/5（`386.9s`）、PLAN-038 `av` 5/5（`401.9s`）、M6 daily `av` 5/5（`405.3s`）、M6 find `av` 6/6（`484.0s`）
 - [x] T-08 · work · 更新规范增量 SD-01～SD-03 与计划实测证据
 - [x] T-09 · review · 独立复审与文档核验，产 `docs/reviews/043-m7-dual-pane-session-restore-review.md`（final `pass`）
-- [ ] T-10 · merge · `--ff-only` 合入、报告、路线图更新（归档计数→43）、归档与 `wt-guard` 清理
+- [x] T-10 · merge · `--ff-only` 合入（`auto-ui 4f4f61818`、`auto-edit 0a31d52`）、报告、路线图更新（归档计数→43）、归档与 `wt-guard` 清理
 
 ## 9. 复审记录
 
@@ -134,7 +134,8 @@ AutoLang / AutoUI、`SharedDoc`（`view_bind`/`view_unbind`/`view_focus`）、`M
 |---|---|---|---|---|---|
 | 2026-12-27 | new | PLAN-043 r1 | pass | work | 依据路线图候选 043 与用户“推进”指令立项；`D:` 可用 118.39 GB，已建立 `edit-043` 六仓隔离工作树（`auto-lang @ 65a33ebc6a`）并确认不采用 `DockLayout` 包裹编辑器后进入执行。 |
 | 2026-12-27 | work | PLAN-043 r1 | execution_done | review | 完成 `auto-ui @ b3f49d8cc`（nextest 22/22、`5.818s`）与 `auto-edit @ 0462c63`（修复 `[]int`/`??` 静态类型、`rleft/rright` use-after-move、`SplitOp` 与 `PaletteDispatchCommand` MIR 预算、`CloseTab` PLAN-041 V-04 兼容守卫与 `SyncActiveViewKey` 单栏键同步）；`m7_dual_pane_session.py` `av/merged full` 7/7 + 四格 `core` 5/5×4 + 8 项回归 41/41 + `check_full_read` `green`，SD-01～SD-03 已落盘。 |
-| 2026-12-27 | review | PLAN-043 r1 | final `pass` | merge | `auto-ui` 变基至 `93586737f`（`b3f49d8cc = 4f4f61818` via `range-diff`，nextest `22/22` in `3.917s`）；两仓 diff、AC-01～AC-07 与 SD-01～SD-03 复核通过（零调试残留），详见[复审报告](../reviews/043-m7-dual-pane-session-restore-review.md)。 |
+| 2026-12-27 | review | PLAN-043 r1 | final `pass` | merge | `auto-ui` 变基至 `93586737f`（`b3f49d8cc = 4f4f61818` via `range-diff`，nextest `22/22` in `3.917s`）；两仓 diff、AC-01～AC-07 与 SD-01～SD-03 复核通过（零调试残留），详见[复审报告](../../reviews/043-m7-dual-pane-session-restore-review.md)。 |
+| 2026-12-27 | merge | PLAN-043 r1 | archived | done | 两仓 `--ff-only` 合入（`auto-ui master @ 4f4f61818`、`auto-edit main @ 0a31d52`，`auto-lang` `65a33ebc6a` 零变更，不推送）；交付报告见 [043-m7-dual-pane-session-restore-report.md](../../reports/043-m7-dual-pane-session-restore-report.md)，路线图归档计数更新至 43，下一候选 `044`。 |
 
 ## 10. 待澄清事项
 
