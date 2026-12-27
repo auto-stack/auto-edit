@@ -538,6 +538,11 @@ store EditorStore {
         var next_shared_view_seq int = 1
         var shared_last_status str = ""
         var shared_last_code str = ""
+        // PLAN-042: per-view multi-cursor status.
+        var cursor_count int = 1
+        var mc_last_op str = ""
+        var mc_last_status str = ""
+        var mc_last_code str = ""
         // PLAN-011 T-02: diff 视图状态面（SD-01 契约）。diff_open=根视图
         // 全幅态开关（tabs 编辑区条件替换，tab 集零扰动）；diff_rows=
         // 渲染就绪显示行（d_lo/d_ro=字符串行号，缺席侧 ""——视图零条件
@@ -934,6 +939,8 @@ store EditorStore {
         // PLAN-041: Shared document & independent view operations.
         ActOpenSharedView, ActToggleSharedFocus, ActCloseSharedView,
         SharedSrcChanged(int), SharedCursorMoved(int), SyncActiveViewKey,
+        // PLAN-042: Multi-cursor & rectangular selection operations.
+        McOp(str),
     }
 
     on {
@@ -1589,6 +1596,7 @@ store EditorStore {
                         code_editor_search(tkey, freq)
                     }
                     store.SyncCursor(tkey)
+                    store.McOp("state")
                 }
             }
             .console = console_lines()
@@ -1719,6 +1727,7 @@ store EditorStore {
                 .active_key = .tabs[i].key
                 .title_active = .tabs[i].title
                 .path_active = .tabs[i].path
+                .cursor_count = 1
                 store.SyncActiveViewKey()
                 let k str = .tabs[i].kind
                 .active_tab_kind = k
@@ -2191,6 +2200,7 @@ store EditorStore {
                     .active_key = ""
                     .active_view_key = ""
                     .active_pane = 0
+                    .cursor_count = 1
                     .title_active = ""
                     .path_active = ""
                     .active_tab_kind = "file"
@@ -3239,6 +3249,10 @@ store EditorStore {
                         } else {
                             if .diff_open {
                                 store.DiffClose()
+                            } else {
+                                if .cursor_count > 1 {
+                                    store.McOp("exit")
+                                }
                             }
                         }
                     }
@@ -7183,6 +7197,7 @@ store EditorStore {
             let can_fwd bool = .nav_forward_count > 0
             let can_comment bool = .can_comment_active
             let can_shared bool = .shared_view_open
+            let can_mc_exit bool = .cursor_count > 1
             var items = [
                 {id: "file.new", label: "新建文件", groupId: "file", groupLabel: "文件", keywords: ["new", "untitled", "新建", "空文件"], shortcut: "Ctrl+N", disabled: false, icon: "file-plus"},
                 {id: "file.open", label: "打开文件…", groupId: "file", groupLabel: "文件", keywords: ["open", "file", "打开"], shortcut: "Ctrl+O", disabled: false, icon: "folder-open"},
@@ -7207,6 +7222,12 @@ store EditorStore {
                 {id: "edit.move-lines-down", label: "下移行", groupId: "edit", groupLabel: "编辑", keywords: ["move line down", "下移", "下移行"], shortcut: "Alt+ArrowDown", disabled: !can_full_edit, icon: ""},
                 {id: "edit.duplicate-lines-down", label: "向下复制行", groupId: "edit", groupLabel: "编辑", keywords: ["duplicate line", "copy line", "复制行", "向下复制"], shortcut: "Alt+Shift+ArrowDown", disabled: !can_full_edit, icon: ""},
                 {id: "edit.goto-bracket", label: "跳转到匹配括号", groupId: "search", groupLabel: "查找与导航", keywords: ["bracket", "match bracket", "括号", "匹配括号"], shortcut: "Ctrl+Shift+\\", disabled: !has_tab, icon: ""},
+                {id: "edit.mc-add-next", label: "添加下一处匹配", groupId: "edit", groupLabel: "编辑", keywords: ["multi cursor", "add next", "多光标", "下一处匹配"], shortcut: "Alt+J", disabled: !has_tab, icon: ""},
+                {id: "edit.mc-select-all", label: "选中全部匹配", groupId: "edit", groupLabel: "编辑", keywords: ["multi cursor", "select all occurrences", "多光标", "全部匹配"], shortcut: "Ctrl+Shift+L", disabled: !has_tab, icon: ""},
+                {id: "edit.mc-add-above", label: "在上方添加光标", groupId: "edit", groupLabel: "编辑", keywords: ["cursor above", "上方光标"], shortcut: "Ctrl+Alt+ArrowUp", disabled: !has_tab, icon: ""},
+                {id: "edit.mc-add-below", label: "在下方添加光标", groupId: "edit", groupLabel: "编辑", keywords: ["cursor below", "下方光标"], shortcut: "Ctrl+Alt+ArrowDown", disabled: !has_tab, icon: ""},
+                {id: "edit.mc-col-down", label: "向下列选择", groupId: "edit", groupLabel: "编辑", keywords: ["column select", "box select", "列选择", "矩形选区"], shortcut: "Ctrl+Alt+Shift+ArrowDown", disabled: !has_tab, icon: ""},
+                {id: "edit.mc-exit", label: "退出多光标", groupId: "edit", groupLabel: "编辑", keywords: ["exit multi cursor", "single cursor", "退出多光标"], shortcut: "", disabled: !can_mc_exit, icon: ""},
                 {id: "edit.eol-lf", label: "行尾转为 LF (Unix)", groupId: "edit", groupLabel: "编辑", keywords: ["eol", "lf", "unix", "行尾"], shortcut: "", disabled: !can_full_edit, icon: ""},
                 {id: "edit.eol-crlf", label: "行尾转为 CRLF (Windows)", groupId: "edit", groupLabel: "编辑", keywords: ["eol", "crlf", "windows", "行尾"], shortcut: "", disabled: !can_full_edit, icon: ""},
                 {id: "edit.eol-cr", label: "行尾转为 CR (Mac)", groupId: "edit", groupLabel: "编辑", keywords: ["eol", "cr", "mac", "行尾"], shortcut: "", disabled: !can_full_edit, icon: ""},
@@ -7505,6 +7526,30 @@ store EditorStore {
                 .nav_queued_action = "struct:bracket_match"
                 .nav_queued = true
             }
+            else if cmd_id == "edit.mc-add-next" {
+                .nav_queued_action = "mc:add_next"
+                .nav_queued = true
+            }
+            else if cmd_id == "edit.mc-select-all" {
+                .nav_queued_action = "mc:select_all"
+                .nav_queued = true
+            }
+            else if cmd_id == "edit.mc-add-above" {
+                .nav_queued_action = "mc:add_above"
+                .nav_queued = true
+            }
+            else if cmd_id == "edit.mc-add-below" {
+                .nav_queued_action = "mc:add_below"
+                .nav_queued = true
+            }
+            else if cmd_id == "edit.mc-col-down" {
+                .nav_queued_action = "mc:col_down"
+                .nav_queued = true
+            }
+            else if cmd_id == "edit.mc-exit" {
+                .nav_queued_action = "mc:exit"
+                .nav_queued = true
+            }
             else if cmd_id == "view.fold-at-cursor" {
                 .nav_queued_action = "struct:fold"
                 .nav_queued = true
@@ -7562,7 +7607,9 @@ store EditorStore {
                 var allowed bool = false
                 if cmd_id == "file.new" || cmd_id == "file.open" || cmd_id == "file.quick-open" || cmd_id == "file.quit" || cmd_id == "search.find-in-files" || cmd_id == "view.toggle-wrap" || cmd_id == "view.toggle-line-numbers" || cmd_id == "view.toggle-whitespace" || cmd_id == "view.console" || cmd_id == "diff.compare" {
                     allowed = true
-                } else if (cmd_id == "file.save" || cmd_id == "file.save-as" || cmd_id == "file.close-tab" || cmd_id == "edit.copy" || cmd_id == "edit.select-all" || cmd_id == "edit.find" || cmd_id == "edit.find-next" || cmd_id == "edit.find-prev" || cmd_id == "edit.goto-line" || cmd_id == "edit.goto-symbol" || cmd_id == "edit.goto-bracket" || cmd_id == "view.fold" || cmd_id == "view.fold-at-cursor" || cmd_id == "view.unfold-at-cursor" || cmd_id == "view.open-shared-view") && has_tab {
+                } else if (cmd_id == "file.save" || cmd_id == "file.save-as" || cmd_id == "file.close-tab" || cmd_id == "edit.copy" || cmd_id == "edit.select-all" || cmd_id == "edit.find" || cmd_id == "edit.find-next" || cmd_id == "edit.find-prev" || cmd_id == "edit.goto-line" || cmd_id == "edit.goto-symbol" || cmd_id == "edit.goto-bracket" || cmd_id == "edit.mc-add-next" || cmd_id == "edit.mc-select-all" || cmd_id == "edit.mc-add-above" || cmd_id == "edit.mc-add-below" || cmd_id == "edit.mc-col-down" || cmd_id == "view.fold" || cmd_id == "view.fold-at-cursor" || cmd_id == "view.unfold-at-cursor" || cmd_id == "view.open-shared-view") && has_tab {
+                    allowed = true
+                } else if cmd_id == "edit.mc-exit" && .cursor_count > 1 {
                     allowed = true
                 } else if (cmd_id == "view.focus-shared-view" || cmd_id == "view.close-shared-view") && .shared_view_open {
                     allowed = true
@@ -8189,6 +8236,9 @@ store EditorStore {
                     store.ActToggleSharedFocus()
                 } else if act == "view:close_shared" {
                     store.ActCloseSharedView()
+                } else if act.starts_with("mc:") {
+                    let mop str = act.substr(3, act.len() - 3)
+                    store.McOp(mop)
                 } else if act.starts_with("struct:") {
                     let sop str = act.substr(7, act.len() - 7)
                     store.StructOp(sop)
@@ -8431,6 +8481,48 @@ store EditorStore {
                 }
                 if st == "rejected" {
                     console_log("struct: rejected (" + .struct_last_code + ")")
+                }
+            }
+            .console = console_lines()
+        }
+
+        // ---- PLAN-042: Multi-cursor & rectangular column selection ----
+        .McOp(op str) -> {
+            .mc_last_op = op
+            .mc_last_status = ""
+            .mc_last_code = ""
+            if .tab_count <= 0 || .tab < 0 || .tab >= .tabs.len() || .tabs[.tab].kind != "file" || !.tabs[.tab].loaded {
+                .mc_last_status = "rejected"
+                .mc_last_code = "no_ready_document"
+                return
+            }
+            var key str = .active_view_key
+            if key == "" {
+                key = .tabs[.tab].key
+            }
+            let doc_id int = .tabs[.tab].doc_id
+            let gen int = .tabs[.tab].gen
+            .find_req_seq = .find_req_seq + 1
+            let reqid int = .find_req_seq
+            let req str = "{\"v\":1,\"action\":\"mc_" + json_escape(op) + "\",\"request_id\":" + reqid.str() + ",\"doc_id\":" + doc_id.str() + ",\"gen\":" + gen.str() + "}"
+            let raw str = code_editor_search(key, req)
+            if raw != "" {
+                let v = json.to_value(raw)
+                let st str = v.status ?? ""
+                let code str = v.code ?? ""
+                .mc_last_status = st
+                .mc_last_code = code
+                .cursor_count = v.cursor_count ?? 1
+                if st == "ok" {
+                    .line = v.cursor_line ?? .line
+                    .col = v.cursor_col ?? .col
+                    .sel = v.sel_len ?? 0
+                    .tabs[.tab].cline = .line
+                    .tabs[.tab].ccol = .col
+                }
+                if st == "rejected" && code == "unsupported_paged" {
+                    .big_hint = "大文件/分页文档：多光标已禁用"
+                    console_log("mc: blocked (unsupported_paged)")
                 }
             }
             .console = console_lines()

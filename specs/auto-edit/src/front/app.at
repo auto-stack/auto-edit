@@ -66,6 +66,16 @@ widget App {
         action (id: "edit.move-lines-down",      handler: .ActMoveLinesDown,       title: "下移行",     shortcut: "Alt+ArrowDown", enabled_if: ".store.can_edit_active")
         action (id: "edit.duplicate-lines-down", handler: .ActDuplicateLinesDown,  title: "向下复制行", shortcut: "Alt+Shift+ArrowDown", enabled_if: ".store.can_edit_active")
         action (id: "edit.goto-bracket",         handler: .ActGotoBracket,         title: "跳转到匹配括号", shortcut: "Ctrl+Shift+\\", enabled_if: ".store.tab_count > 0")
+        // PLAN-042: 多光标与矩形选区（保留 Ctrl+D 切页行为不变）
+        action (id: "edit.mc-add-next",           handler: .ActMcAddNext,           title: "添加下一处匹配", shortcut: "Alt+J", enabled_if: ".store.tab_count > 0")
+        action (id: "edit.mc-select-all",         handler: .ActMcSelectAll,         title: "选中全部匹配",   shortcut: "Ctrl+Shift+L", enabled_if: ".store.tab_count > 0")
+        action (id: "edit.mc-add-above",          handler: .ActMcAddAbove,          title: "在上方添加光标", shortcut: "Ctrl+Alt+ArrowUp", enabled_if: ".store.tab_count > 0")
+        action (id: "edit.mc-add-below",          handler: .ActMcAddBelow,          title: "在下方添加光标", shortcut: "Ctrl+Alt+ArrowDown", enabled_if: ".store.tab_count > 0")
+        action (id: "edit.mc-col-up",             handler: .ActMcColUp,             title: "向上列选择",     shortcut: "Ctrl+Alt+Shift+ArrowUp", enabled_if: ".store.tab_count > 0")
+        action (id: "edit.mc-col-down",           handler: .ActMcColDown,           title: "向下列选择",     shortcut: "Ctrl+Alt+Shift+ArrowDown", enabled_if: ".store.tab_count > 0")
+        action (id: "edit.mc-col-left",           handler: .ActMcColLeft,           title: "向左列选择",     shortcut: "Ctrl+Alt+Shift+ArrowLeft", enabled_if: ".store.tab_count > 0")
+        action (id: "edit.mc-col-right",          handler: .ActMcColRight,          title: "向右列选择",     shortcut: "Ctrl+Alt+Shift+ArrowRight", enabled_if: ".store.tab_count > 0")
+        action (id: "edit.mc-exit",               handler: .ActMcExit,              title: "退出多光标",     enabled_if: ".store.cursor_count > 1")
         // PLAN-008 T-03: 行尾转换三命令（menubar 族无子菜单——「行尾」
         // 分组在编辑菜单内以 menubar-label 呈现，偏差在案）。
         action (id: "edit.eol-crlf",      handler: .ActEolCrlf,    title: "转为 CRLF (Windows)")
@@ -172,6 +182,16 @@ widget App {
                             menubar-item (title: "下移行", shortcut: "Alt+ArrowDown", enabled: .store.can_edit_active) { onclick: .ActMoveLinesDown }
                             menubar-item (title: "向下复制行", shortcut: "Alt+Shift+ArrowDown", enabled: .store.can_edit_active) { onclick: .ActDuplicateLinesDown }
                             menubar-item (title: "跳转到匹配括号", shortcut: "Ctrl+Shift+\\", enabled: .store.tab_count > 0) { onclick: .ActGotoBracket }
+                            menubar-separator
+                            menubar-item (title: "添加下一处匹配", shortcut: "Alt+J", enabled: .store.tab_count > 0) { onclick: .ActMcAddNext }
+                            menubar-item (title: "选中全部匹配", shortcut: "Ctrl+Shift+L", enabled: .store.tab_count > 0) { onclick: .ActMcSelectAll }
+                            menubar-item (title: "在上方添加光标", shortcut: "Ctrl+Alt+ArrowUp", enabled: .store.tab_count > 0) { onclick: .ActMcAddAbove }
+                            menubar-item (title: "在下方添加光标", shortcut: "Ctrl+Alt+ArrowDown", enabled: .store.tab_count > 0) { onclick: .ActMcAddBelow }
+                            menubar-item (title: "向上列选择", shortcut: "Ctrl+Alt+Shift+ArrowUp", enabled: .store.tab_count > 0) { onclick: .ActMcColUp }
+                            menubar-item (title: "向下列选择", shortcut: "Ctrl+Alt+Shift+ArrowDown", enabled: .store.tab_count > 0) { onclick: .ActMcColDown }
+                            menubar-item (title: "向左列选择", shortcut: "Ctrl+Alt+Shift+ArrowLeft", enabled: .store.tab_count > 0) { onclick: .ActMcColLeft }
+                            menubar-item (title: "向右列选择", shortcut: "Ctrl+Alt+Shift+ArrowRight", enabled: .store.tab_count > 0) { onclick: .ActMcColRight }
+                            menubar-item (title: "退出多光标", enabled: .store.cursor_count > 1) { onclick: .ActMcExit }
                             menubar-separator
                             // PLAN-009 T-02 + PLAN-035: 查找替换定位入口（与 actions 快捷键同源）。
                             menubar-item (title: "查找", icon: "search", shortcut: "Ctrl+F") { onclick: .ActFind }
@@ -1503,6 +1523,15 @@ widget App {
         .ActGotoBracket -> { store.StructOp("bracket_match") }
         .ActFoldAtCursor -> { store.StructOp("fold") }
         .ActUnfoldAtCursor -> { store.StructOp("unfold") }
+        .ActMcAddNext -> { store.McOp("add_next") }
+        .ActMcSelectAll -> { store.McOp("select_all") }
+        .ActMcAddAbove -> { store.McOp("add_above") }
+        .ActMcAddBelow -> { store.McOp("add_below") }
+        .ActMcColUp -> { store.McOp("col_up") }
+        .ActMcColDown -> { store.McOp("col_down") }
+        .ActMcColLeft -> { store.McOp("col_left") }
+        .ActMcColRight -> { store.McOp("col_right") }
+        .ActMcExit -> { store.McOp("exit") }
         .ActOpenSharedView -> { store.ActOpenSharedView() }
         .ActToggleSharedFocus -> { store.ActToggleSharedFocus() }
         .ActCloseSharedView -> { store.ActCloseSharedView() }

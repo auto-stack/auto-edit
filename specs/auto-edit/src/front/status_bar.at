@@ -66,6 +66,9 @@ widget StatusBar {
                 if .store.sel > 0 {
                     text "Sel ${.store.sel} B" { style: status_alt }
                 }
+                if .store.cursor_count > 1 {
+                    text "${.store.cursor_count} 光标" { style: status_alt }
+                }
                 if .store.find_open && .store.find_status_text != "" {
                     text .store.find_status_text { style: status_alt }
                 }
