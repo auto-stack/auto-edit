@@ -84,3 +84,8 @@ actions 块仍负责快捷键三源绑定。
   - `auto-ui` `devtools.rs::component_shortcut_key` 补充 `'['|'{' → '['`、`']'|'}' → ']'`、`'\\'|'|' → '\\'`、`'/' → '/'` 并在 `'['|'{'|']'|'}'|'\\'|'|'` 按下 Shift 时保留 `"Shift+"` 前缀；`is_global_shortcut_when_captured` 增补上述全部 9 组快捷键。
   - `auto-ui` `ace_actions.rs` 在 `group_end()`、`fields()` 与 `parse()` 中跳过字符串内转义字符，并把 quoted 字符串中的 `\\`/`\"` 反转义为 `\`/`"`，确保 `shortcut: "Ctrl+Shift+\\"` 与 `component_shortcut_key` 产出一致。
   - `auto-ui` `code_editor/core/mod.rs::handle_key_inner` 在 `motion` 分支前冒泡 `Alt+Arrow{Up,Down,Left,Right}`（无 `Ctrl`/`Logo`），避免抢移光标。
+
+## 共享文档与独立视图动作、双视图挂载与队列派发（PLAN-041 / M7，SD-01）
+
+- **新增动作与快捷键**：在 `actions {}`、菜单栏「视图」及命令面板同源注册 3 项动作：`view.open-shared-view` → `.ActOpenSharedView`（`Ctrl+\`，`enabled_if: ".store.tab_count > 0"`）、`view.focus-shared-view` → `.ActToggleSharedFocus`（`F6`，`enabled_if: ".store.shared_view_open"`）、`view.close-shared-view` → `.ActCloseSharedView`（`enabled_if: ".store.shared_view_open"`）。`app.at` 在无共享视图时保持原有单视图渲染树；开启时以并排 `row` 挂载主/副 `code_editor`，副视图携带 `oninput: .SharedSrcChanged(.store.shared_view_id)` 与 `oncursor: .SharedCursorMoved(.store.shared_view_id)`。
+- **命令面板队列派发（MIR 预算控制）**：`PaletteDispatchCommand` 将 `view.open-shared-view`、`view.focus-shared-view`、`view.close-shared-view` 经 `.nav_queued_action = "view:open_shared" | "view:focus_shared" | "view:close_shared"` 入队，并将 `file.close-tab` / `tab.close-others` 移至 `"cmd:close_active"` / `"cmd:close_others"`，统一由 `NavPendingTick` 消费，防止 `PaletteInvoke` 超出 `65536` MIR table entries 预算。`PaletteBuildCommands` 中提前提升 `let can_shared bool = .shared_view_open` 供列表字面量引用 `!can_shared`。

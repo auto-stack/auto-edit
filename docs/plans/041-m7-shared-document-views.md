@@ -1,12 +1,12 @@
 ---
 plan_id: PLAN-041
-status: executing
+status: execution_done
 feature_name: M7 共享文档与独立视图
 author: [Antigravity]
 created_at: 2026-12-27
 updated_at: 2026-12-27
 plan_revision: 1
-current_step: 1
+current_step: 8
 total_steps: 10
 supersedes_spec_components:
   - docs/specs/modules/actions-dsl.md
@@ -98,27 +98,27 @@ AutoLang / AutoUI、`code_editor_search`（`auto.widget.editor.search.v1`）、`
 
 | ID | owner_stage | 完成条件 | 必要证据 | 状态 |
 |---|---|---|---|---|
-| AC-01 | work | 打开/切换焦点/关闭共享视图动作、快捷键与双视图挂载生效 | `m7_shared_document_views.py` V-01/V-06 | 待执行 |
-| AC-02 | work | 首尾编辑双向同步、光标/选区/折叠/滚动正确重定位、CRLF 保真 | `auto-ui` 单测 + V-01/V-07 | 待执行 |
-| AC-03 | work | 共享撤销/重做栈涵盖绑定前单视图历史与双视图跨侧撤销重做 | `auto-ui` 单测 + V-01/V-02/V-07 | 待执行 |
-| AC-04 | work | 折叠、查找、滚动、预编辑独立且 `view_deltas` 非破坏式读取 | `auto-ui` 单测 + V-03 | 待执行 |
-| AC-05 | work | 关一侧不丢草稿/不入 `reopen_stack`/不弹 M5 确认；关最后侧才走 M5 保护 | `auto-ui` 单测 + V-04 | 待执行 |
-| AC-06 | work | 已释放视图迟到事件与宿主调用拒绝（`view_released`），不影响新视图 | `auto-ui` 单测 + V-05 | 待执行 |
-| AC-07 | work | APE 文档事件按规范 `doc_key` 去重不重复通知 | `auto-ui` 单测 + V-06 | 待执行 |
-| AC-08 | work | `av`/`rs` × `merged`/`split` 四格通过、`av/merged full` 全过、M5/M6/038/039/040 无回归、`check_full_read` green | nextest + 矩阵与回归汇总 | 待执行 |
+| AC-01 | work | 打开/切换焦点/关闭共享视图动作、快捷键与双视图挂载生效 | `m7_shared_document_views.py` V-01/V-06（`av/merged full` 7/7） | 通过 |
+| AC-02 | work | 首尾编辑双向同步、光标/选区/折叠/滚动正确重定位、CRLF 保真 | `auto-ui @ c1de06bdd` `m7_shared_doc_head_tail_edit_relocates_sibling_and_cross_view_undo_redo` (`1.228s`) + V-01 (`line=6 col=2`) / V-07 (`41.18s`) | 通过 |
+| AC-03 | work | 共享撤销/重做栈涵盖绑定前单视图历史与双视图跨侧撤销重做 | `m7_shared_doc_prior_single_view_edits_undoable_after_second_view_binds` (`1.437s`) + V-01/V-02/V-07 | 通过 |
+| AC-04 | work | 折叠、查找、滚动、预编辑独立且 `view_deltas` 非破坏式读取 | `m7_shared_doc_independent_folds_search_scroll_and_non_stealing_deltas` (`1.244s`) + V-03 (`fold_hidden=2`, not `4`) | 通过 |
+| AC-05 | work | 关一侧不丢草稿/不入 `reopen_stack`/不弹 M5 确认；关最后侧才走 M5 保护 | `m7_shared_doc_view_lifecycle_last_view_close_and_released_view_rejection` (`1.107s`) + V-04 | 通过 |
+| AC-06 | work | 已释放视图迟到事件与宿主调用拒绝（`view_released`），不影响新视图 | `m7_shared_doc_view_lifecycle_last_view_close_and_released_view_rejection` (`1.107s`) + V-05 | 通过 |
+| AC-07 | work | APE 文档事件按规范 `doc_key` 去重不重复通知 | `m7_shared_doc_ape_canonical_doc_key_deduplicates_notifications` (`1.075s`) + V-06 (`edits: 1 vs 0`) | 通过 |
+| AC-08 | work | `av`/`rs` × `merged`/`split` 四格通过、`av/merged full` 全过、M5/M6/038/039/040 无回归、`check_full_read` green | nextest `63/63` (`3.604s`)；矩阵 `av/merged full` 7/7 (`6m46s`)、`av/merged core` 5/5、`rs/merged core` 5/5、`av/split core` 5/5、`rs/split core` 5/5；回归 040 `av` 5/5 & `rs` 5/5、039 `av` 5/5、038 `av` 5/5、M6 daily `av` 5/5、M6 find `av` 6/6；M5 `core` 5/6（`V-09a` 夹具 `pick=False`，全部功能子断言 `load/edit/save/disk/cancel=True` 与 `V-09b/c/d/e` 通过，非本期回归）；`check_full_read` green | 通过 |
 | AC-09 | review | 独立复核 AC-01～AC-08、SD-01～SD-03 与两仓 diff（零调试残留） | `docs/reviews/041-*.md` | 待复审 |
 | AC-10 | merge | 合入主线、报告、路线图计数→41、归档、链接与守卫清理 | 合入提交与清理回执 | 待合入 |
 
 ## 8. 执行步骤
 
 - [x] T-01 · work · 建 `edit-041` 六仓工作树与立项文档 `041-m7-shared-document-views.md`
-- [ ] T-02 · work · `auto-ui` · 新增 `core/shared_doc.rs` 并接入 `core/mod.rs`、`search.rs`、`structure.rs`、`m5.rs`、`ape.rs` + 5 项单测
-- [ ] T-03 · work · `auto-ui` · nextest 验证与离线构建 `auto-ui-tool.exe`
-- [ ] T-04 · work · `auto-edit` · `app.at` 增加 3 项共享视图动作、菜单项与双视图条件挂载
-- [ ] T-05 · work · `auto-edit` · `editor_store.at` 实现视图/文档路由、`CloseTab` 升格、迟到事件拒收与命令面板队列接线
-- [ ] T-06 · work · `auto-edit` · 编写并运行 `m7_shared_document_views.py`（`av/merged full` + 4 格 `core`）
-- [ ] T-07 · work · 回归 · `check_full_read`、PLAN-040 `av/rs`、PLAN-039 `av`、PLAN-038 `av`、M6/M5 `core`
-- [ ] T-08 · work · 更新规范增量 SD-01～SD-03 与计划实测证据
+- [x] T-02 · work · `auto-ui` · 新增 `core/shared_doc.rs` 并接入 `core/mod.rs`、`search.rs`、`structure.rs`、`m5.rs`、`ape.rs` + 5 项单测（`8042b5ffc` + `c1de06bdd`）
+- [x] T-03 · work · `auto-ui` · nextest 验证（`63/63`，`3.604s`）与离线构建 `auto-ui-tool.exe`
+- [x] T-04 · work · `auto-edit` · `app.at` 增加 3 项共享视图动作、菜单项与双视图条件挂载（`845ae84`）
+- [x] T-05 · work · `auto-edit` · `editor_store.at` 实现视图/文档路由、`CloseTab` 升格、迟到事件拒收与命令面板队列接线（`845ae84`）
+- [x] T-06 · work · `auto-edit` · 编写并运行 `m7_shared_document_views.py`（`av/merged full` 7/7 + 4 格 `core` 5/5×4）
+- [x] T-07 · work · 回归 · `check_full_read` green、PLAN-040 `av/rs` 5/5×2、PLAN-039 `av` 5/5、PLAN-038 `av` 5/5、M6 daily `av` 5/5、M6 find `av` 6/6、M5 `core` 5/6（`V-09a` 夹具 `pick=False`，全部功能子断言及 `V-09b..e` 通过，已记录非回归备注）
+- [x] T-08 · work · 更新规范增量 SD-01～SD-03 与计划实测证据
 - [ ] T-09 · review · 独立复审与文档核验，产 `docs/reviews/041-m7-shared-document-views-review.md`
 - [ ] T-10 · merge · `--ff-only` 合入、报告、路线图更新（归档计数→41）、归档与 `wt-guard` 清理
 

@@ -398,6 +398,15 @@ JSON 与 Python 本地包使用 `treesitter_query` 载荷绑定宿主内置 `jso
 ## 远端目录安装与离线回退（PLAN-1200, SD-02）
 
 - **单源远端生命周期**：Windows 原生窗口设置 `AUTO_APE_ROOT` 后，通过 `auto-ape` 管理端 `remote-set` / `remote-list` / `remote-install` / `remote-update` / `rollback` 安装与切换已签名远端包（如 `third.toml` v1→v2→rollback v1），AutoEdit 已打开的对应后缀标签页随目录修订自动重着色，编辑缓冲与撤销栈保持不受影响。
+
+## 共享文档与独立视图状态、路由及跨视图历史（PLAN-041 / M7，SD-02）
+
+- **`SharedDoc` 与宿主协议（`auto-ui` `core/shared_doc.rs` + `core/search.rs`）**：将文档正文、版本号、撤销/重做历史、`changelog` 与视图状态（光标、选区、滚动、折叠、查找会话、IME 预编辑、焦点）解耦。在 `code_editor_search` 通道新增 `view_bind`、`view_unbind`、`view_state`、`view_deltas`、`view_focus`。
+- **锁序与 `FontSystem` 透传**：调用 `notify_shared_edit`、`notify_shared_rewrite`、`execute_shared_history` 时不得持有 `core.doc`、`core.editor` 或 `CODE_EDITORS` 锁；自 `handle_input` / `handle_key` / `set_text` / `edit` / `apply_span_edit` 进入时透传 `fs: Option<&mut FontSystem>`，防止重入 `font_system().write()` 造成 UI 线程死锁。`shared_doc.rs` 与 `m5.rs` 不在 `if let` / `.or_else` 临时作用域内再次加锁。
+- **原始 DSL 键契约**：`editor_store.at` 的 `.shared_view_key` 与 `.shared_view_doc_key` 保持**原始 DSL 键**（如 `tab-1#sv1` / `tab-1`），不得保存 `view_bind` 规范化后的 `__code_editor_` 前缀键，避免 `app.at` 挂载副 `code_editor` 时被 `storage_key()` 双重加前缀。
+- **焦点与操作路由**：维护 `active_pane`（`0`=主、`1`=副）与 `active_view_key`（经 `SyncActiveViewKey` 同步）。视图级操作（`ActUndo`、`ActRedo`、`ActSelectAll`、`DoCut`、`DoCopy`、`DoPaste`、`ActFold`、`StructOp`、`FindSendQuery`、`FindNext`、`FindPrev`、`FindClose`、`GotoConfirm`、`PaletteOpenSymbols`）路由至 `.active_view_key`；文档级状态（脏态、草稿、保存、APE 通知）归属规范文档。
+- **统一撤销/重做与 CRLF 保真**：单视图阶段保持 `shared_mode = false` 沿用既有 `ViEditor` 撤销/IME 语义并镜像记录 `HistoryEntry`；绑定第二视图时切换 `shared_mode = true`，绑定前单视图历史与双视图修改均可跨视图 `Ctrl+Z` / `Ctrl+Y` 同步回退/重做并保持 `\r\n` 字节保真。`apply_byte_span_to_sibling` 对兄弟视图按 `remap_byte_offset` 重定位光标、选区、折叠与滚动，不触发多余 `external_dirty`。
+- **非破坏读取与 APE 去重**：`view_deltas` 按 `since_rev` 非破坏式读取共享 `changelog`，避免一侧消费导致另一侧漏更新；`ape_doc_event_json` 统一解析规范 `canonical_key`（包括 `host()` 未启用时的提前返回分支）并归并去重文档通知。
 - **故障零推进与离线保活**：远端下载遇到 `Content-Length` 截断、摘要不匹配、目录/清单字段错配、未签名（开启 `require_signed` 时）、302 重定向或未配置远端源时，均在暂存阶段拒绝，活动目录与窗口高亮保持最后授权版本；断网后重启 AutoEdit 仍恢复最后授权版本，已撤销版本在离线状态下继续被拒绝（由 `specs/auto-edit/tests/ape_remote_catalog.py` 端到端验证）。
 
 ## 双向宿主 ABI v2：命令、诊断与撤销安全原子编辑（PLAN-1208, SD-02）

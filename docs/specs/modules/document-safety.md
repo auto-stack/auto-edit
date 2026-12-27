@@ -152,3 +152,9 @@ IME 预编辑不改正文；提交替换选区形成一次可撤销修改，切�
   `index.json`/`index.prev.json`；原文件未改动，强杀重启后恢复全部已确认编辑
   （`draft: restored`，`recovered_len=63`）。分页副本恢复单测
   `m5_v11_paged_draft_backup_restore` 同步通过（2.59 s）。
+
+### 11. 共享视图关闭保护、升格与已释放视图拒收（PLAN-041 / M7，SD-03）
+
+- **仅最后视图触发完整关闭**：`m5::document_close` 通过 `shared_doc::unbind_or_close_for_m5` 判断存活视图数；只要仍有其他视图绑定同一 `SharedDoc`，仅解绑当前视图并保持 `DOC_META`、后备文件与草稿存活。仅最后一个视图关闭时才执行 M5 脏页关闭确认、草稿清理、`reopen_stack` 入栈与文档释放。
+- **主标签关闭升格**：`CloseTab(i)` 关闭共享文档的主标签且副视图存活时，解绑旧主键、将 `.shared_view_key` 升格为 `.tabs[i].key`、置 `.tabs[i].src = ""`、收起双视图分栏并同步焦点与光标；完整保留脏态、草稿待写状态与 `draft_id`，跳过 M5 退出确认与 `reopen_stack`。
+- **已释放视图永久拒收**：每个视图解绑或关闭时其 `view_id` 永久登记于 `RELEASED_VIEW_IDS` 并标记 `core.mark_released()`。此后到达该视图的 UI 输入、`SharedSrcChanged(vid)` / `SharedCursorMoved(vid)` 过期回调及宿主 `view_*` 调用统一忽略或返回 `rejected`（`code: "view_released"`），绝不影响后续新绑定视图。
