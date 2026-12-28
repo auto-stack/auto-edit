@@ -1,0 +1,59 @@
+# PLAN-039 外部 LSP 实窗验证 · Linux aarch64
+
+[计划 V-07、V-08](../plans/039-ape-autoparser-default.md) 在最终 ZIP 解压程序上首轮 **9/11 通过**。真实主链的功能断言通过，但超过单例 10 秒上限。普通请求挂起时有一次未观察到输入，原命令复跑通过。保留两次失败，不能据此判定全部验收通过。
+
+## 环境与证据
+
+证据根目录 `A=plan-artifacts/edit-039/work`。从 `$A/final/payload/auto-edit` 启动 Iced 实窗，每例独立 Xvfb 和端口。使用已有的隔离测试用户和引擎缓存。通过 XTest 输入，按实窗按钮文字触发 MCP 操作，再核对截图、文档状态、磁盘内容、`strace` 进程轨迹和 `/proc`。每例证据在 `$A/zip-lsp-1/<下表目录>/`，包含 `case.json`、`exec.log` 和 PNG。脚本版本为 AutoEdit `f1c1215`。
+
+| 输入 | SHA-256 |
+|---|---|
+| 最终 ZIP 解压的 auto-edit | `7b40e5914d4f8f8981381007fea76d8a31720c2fa003126b502d90acd9919ecf` |
+| 外置 auto-lsp | `4b65beb13192d2b97854db357bf1d9bff01132c776907bfa81111ea1755582f3` |
+| auto-ape | `37cc8c4b6021e4ca862f852e7aa8835db64cbec5f60dd21983898c9738e97b06` |
+
+`auto-ape` 用临时测试密钥签名、安装并授权 `autoedit.auto-lang-dev`，已授予 `process.lsp`。服务器与语言包分开提供。仅 `hung`、`blocked`、`crash`、`stale` 使用故障替身。
+
+## 结果
+
+表内耗时取脚本 `seconds`，含启动、实窗交互和清理。首轮合计 68.488 秒，含复跑共 76.415 秒。外层 `/usr/bin/time` 分别为 69.72 和 77.77 秒。
+
+| 证据目录 | 秒 | 结果及观察 |
+|---|---:|---|
+| `real-uo6o2g7i` | 10.655 | **超时**。打开、输入、保存、符号、定义、拒绝格式化及点击启用均未创建服务。首个显式请求才启动 PID 1671288，握手、符号、引用、停用与回收通过 |
+| `restart-v2xpo5q5` | 4.201 | 复用上一例配置和恢复目录，默认关闭，本地大纲可用，零启动 |
+| `workspace-awd1k5vf` | 6.002 | 从文件树经符号链接进入真实根目录 B，无授权，走本地大纲。返回 A 复用 PID 1673822 |
+| `missing-tka0gwdv` | 4.654 | 找不到程序，输入与撤销有效，本地大纲恢复，格式化未写入 |
+| `readonly-ns74jx3f` | 4.904 | 外部服务就绪前后均拒绝格式化，版本及磁盘内容不变 |
+| `stale-k_9mtfeb` | 4.812 | 接收格式化请求后输入并撤销，再放行旧回复。版本只增加两次，未应用过期编辑 |
+| `blocked-mk1bqxz9` | 10.300 | **失败**。收到符号请求后挂起，约 3.025 秒后终止并回收。已发送空格但 `edits=0`，未确认编辑，原因未定 |
+| `hung-nfa8amht` | 8.027 | 初始化超时，输入和撤销有效，回收后使用本地大纲，格式化无写入 |
+| `crash-88q289_7` | 4.798 | 服务退出，输入和撤销有效，回收后使用本地大纲，无重启 |
+| `denied-8__qqlo6` | 4.634 | 撤掉包权限后启用被拒，零启动，输入和撤销有效 |
+| `revoke-m33g5qnw` | 5.500 | 运行时撤权，PID 1676737 被回收，恢复本地大纲 |
+| `blocked-nn15h4m0` | 7.928 | 同命令复跑通过。挂起期间输入与撤销有效，超时后回收，恢复本地大纲，格式化无写入 |
+
+主链中本地定义从第 5 行调用处跳到第 1 行第 4 列。真实进程工作目录为 `workspace A`，符号 `helper` 和 `caller` 的零基坐标分别为 (0, 3) 和 (3, 3)，同一进程返回两条引用，URI 含 `workspace%20A`。首屏、编辑、保存、定义、就绪、复用和停用各次绘制来源均为 `apg_cst`。停用时进程轨迹有 `SIGKILL` 和 `wait4` 回收记录。
+
+本轮只覆盖 Linux 和 Auto 示例。未在每个故障下重复验证跳转，也未覆盖 Windows、全语言矩阵或无缓存首开。
+
+## 复跑
+
+从 AutoEdit 仓库根目录运行[实窗脚本](../../specs/auto-edit/tests/ape_lsp_optin_e2e.py)。将 `A` 设为上述证据根目录的绝对路径。需 Python 3.11 以上、Pillow、psutil、python-xlib、Xvfb、strace。下例按本机 CPU 范围运行。准备阶段只执行一次，独立目录首次运行包含冷启动成本。`--trace-all` 延长采证窗口，单例超过 10 秒仍返回失败。
+
+```bash
+root="$(mktemp -d)/profile"
+run_lsp_case() {
+  /usr/bin/time -f 'wrapper=%e exit=%x' taskset -c 15-19 python3 -B \
+    specs/auto-edit/tests/ape_lsp_optin_e2e.py --artifacts "$root" \
+    --ape "$A/target/debug/auto-ape" --lsp "$A/target/debug/auto-lsp" \
+    --binary "$A/final/payload/auto-edit" --trace-all --case "$1"
+}
+run_lsp_case prepare || exit 1
+failures=0
+for name in real restart workspace missing readonly stale blocked hung crash denied revoke
+do
+  run_lsp_case "$name" || failures=$((failures + 1))
+done
+test "$failures" -eq 0
+```
