@@ -165,7 +165,7 @@ def change_permission(args, command):
 
 
 @contextmanager
-def launch(args, out, sample, display, report):
+def launch(args, out, sample, display, report, *, start_dir=None):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
@@ -197,7 +197,7 @@ def launch(args, out, sample, display, report):
     if args.binary:
         env = {k: v for k, v in env.items() if not k.startswith(("AUTO_", "AUTOUI_"))}
         env.update(HOME=str(home), USERPROFILE=str(home), PATH="/usr/bin:/bin")
-        cmd, cwd = [str(args.binary), str(sample)], sample.parent
+        cmd, cwd = [str(args.binary), str(sample)], start_dir or sample.parent
     else:
         cmd, cwd = [str(args.auto), "run", "-r", "av"], PROJECT
         env["AUTO_UI_TOOL_BIN"] = str(args.ui)
@@ -205,7 +205,7 @@ def launch(args, out, sample, display, report):
     if args.case == "missing":
         env["PATH"] = "/usr/bin:/bin"
         check(not shutil.which("auto-lsp", path=env["PATH"]), "unexpected system auto-lsp")
-    else:
+    elif args.lsp:
         folder = root / "faults" / args.case if args.case in FAULTS else args.lsp.parent
         env["PATH"] = str(folder) + ":" + env["PATH"]
     # Avoid a machine-specific Vulkan adapter on the virtual X screen.
