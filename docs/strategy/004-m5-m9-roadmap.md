@@ -1,6 +1,6 @@
 # 004 · AutoEdit M5～M9 路线图
 
-2026-12-26 更新 · 承接[战略 v2 §6](002-north-star-v2.md) 的 M4 和[日常使用评估](003-readiness-assessment.md)。本页维护阶段顺序与进度，执行任务和验收记录归各阶段计划。
+2026-12-28 更新 · 承接[战略 v2 §6](002-north-star-v2.md) 的 M4 和[日常使用评估](003-readiness-assessment.md)。本页维护阶段顺序与进度，执行任务和验收记录归各阶段计划。
 
 **先保护原稿，再把常用编辑、连续编码、工程修改和变更审阅依次做完整。** 用户只打开一份日志时，应当只承担文本编辑器的成本。进入工程后才按需启用任务和语言服务。优先支持 Windows 和 UTF-8，第一种真实工程选 AutoLang。
 
@@ -8,7 +8,7 @@
 |---|---|---|
 | M5 文件与文档可靠性 | 打开、修改、保存、关闭、重启，原件和草稿都有明确去向 | 已完成（[PLAN-034](../plans/archived/034-m5-document-safety.md)，三仓已合入） |
 | M6 日常文本编辑 | 用默认键位连续五个工作日处理日志、配置、笔记和源文件 | [035](../plans/archived/035-m6-find-replace.md)、[036](../plans/archived/036-m6-daily-editing.md) 与 [037](../plans/archived/037-m6-editing-performance.md) 均已合入归档；代码收口完成，五日试用待开展 |
-| M7 连续代码编辑 | 在多个文件与视图之间快速定位和修改代码 | [038](../plans/archived/038-m7-command-palette-quick-open.md)、[039](../plans/archived/039-m7-symbols-navigation-history.md)、[040](../plans/archived/040-m7-line-editing-code-structure.md)、[041](../plans/archived/041-m7-shared-document-views.md)、[042](../plans/archived/042-m7-multi-cursor-column-select.md)、[043](../plans/archived/043-m7-dual-pane-session-restore.md) 均已合入归档；剩余 044 连续编码性能与试用（候选） |
+| M7 连续代码编辑 | 在多个文件与视图之间快速定位和修改代码 | [038](../plans/archived/038-m7-command-palette-quick-open.md)、[039](../plans/archived/039-m7-symbols-navigation-history.md)、[040](../plans/archived/040-m7-line-editing-code-structure.md)、[041](../plans/archived/041-m7-shared-document-views.md)、[042](../plans/archived/042-m7-multi-cursor-column-select.md)、[043](../plans/archived/043-m7-dual-pane-session-restore.md) 均已合入归档；剩余 044 连续编码性能与试用（候选）。另有 [APE 默认语言支持](../plans/039-ape-autoparser-default.md) 在并行推进 |
 | M8 轻量工程工作台 | 在 AutoEdit 内完成一次真实 AutoLang 工程的修复和验证 | 依赖 M7 的导航、命令和版本规则，候选 |
 | M9 大文件与变更审阅 | 审查大体量文件或一批变更，逐块决定如何处理 | 复用 M5 保存、M7 性能基线和 M8 变更来源，候选 |
 
@@ -27,6 +27,7 @@
 | 7 · 已交付 | [042 多光标与矩形选区](../plans/archived/042-m7-multi-cursor-column-select.md) · 已归档，10/10 项完成 | 两仓已合入（`auto-ui` `f0a4daad8`、`auto-edit` `6bf4b74`，`auto-lang` `65a33ebc6a` 零变更）；五格 M7 矩阵 27/27、6 套回归全绿（040 V-01 复跑 1/1）、nextest `139/139` + 变基后 `7/7` 与 `check_full_read` 全绿。详见[交付报告](../reports/042-m7-multi-cursor-column-select-report.md)与[复审报告](../reviews/042-m7-multi-cursor-column-select-review.md) |
 | 8 · 已交付 | [043 双栏编辑与会话恢复](../plans/archived/043-m7-dual-pane-session-restore.md) · 已归档，10/10 项完成 | 两仓已合入（`auto-ui` `4f4f61818`、`auto-edit` `0a31d52`，`auto-lang` `65a33ebc6a` 零变更）；五格 M7 矩阵 27/27、8 项回归 41/41、变基后 nextest `22/22` (`3.917s`) 与 `check_full_read` 全绿。详见[交付报告](../reports/043-m7-dual-pane-session-restore-report.md)与[复审报告](../reviews/043-m7-dual-pane-session-restore-review.md) |
 | 并行 | M6 五日试用 · 待开始 | 基于 036 主线交付即可开始记录（含 V-12 物理微软拼音候选窗与高 DPI 人工核对），037 合入后复测受影响场景。035～037 验收与试用均通过才结束 M6 |
+| 并行 · 实施中 | [PLAN-039 默认 APE 与 AutoParser、按需 LSP](../plans/039-ape-autoparser-default.md) · executing | 统一语言发现、实际高亮、语言智能与语言包发行。Linux 候选已做实窗验证，Windows、性能和部分回归待补，尚未合入 |
 | 9 · 后续 | 044 → M8 → M9 · 候选 | M7 下一步评估 044（连续编码性能与试用），复用 037 测量工具与 038～043 交付结果。连续编码验收后推进工程工作台，再扩展大文件与变更审阅 |
 
 **暂停**　[029 版本化审阅](../plans/029-l1-versioned-review.md) 保留 T-01（1/7）。其生命周期字段仍为 `executing`，以人工暂停记录为准。实现、准备和上游立项都不排期，迁移完成或进入 M9 均不自动恢复。
@@ -68,7 +69,7 @@
 
 **目标**是用键盘找到文件和函数，改动多处代码，在两个位置对照检查，撤销一批修改后继续工作。优先打通第一条路径，先做命令面板和快速打开，再接符号导航。分屏先验证同一文档能否安全地由两个视图使用。
 
-以下 038～044 是 **7 个候选项的讨论编号**，不占用三仓计划号，不代表已立项或承诺排期。正式立项前按 M6 最终交付和各仓在途工作重新核对。038～043 已交付，下一步 044 推进连续编码性能与试用。
+以下 038～044 是 **7 个候选项的讨论编号**，不占用三仓计划号，不代表已立项或承诺排期。正式立项前按 M6 最终交付和各仓在途工作重新核对。038～043 已交付，下一步 044 推进连续编码性能与试用。 此处的 039 指已归档的符号导航，另见并行的 [039 默认语言支持](../plans/039-ape-autoparser-default.md)。
 
 | 候选 | 可独立验收的结果 | 主要依赖 |
 |---|---|---|
