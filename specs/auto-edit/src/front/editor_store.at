@@ -13,7 +13,7 @@
 //   SyncCursor —— line/col/sel 三元组读回（原 5 处重复，现 1 处）
 //   OpenPath   —— 打开文件 tab 公共核（PLAN-007：零全文 tab + 装载递延）
 //   RunPendingLoad —— 分块装载消费（PLAN-007：Tick 侧，协议见 handler 注）
-use bps.navigation.filetree.tree_util: toggle_id
+use tree_bridge: toggle_tree_id
 use back.api: ws_root, tree, write_text, exists, env_str, read_text_range, regex_replace, search_files, read_text, diff_files, diff_files_window, diff_dirs, sync_copy, sync_delete, file_size, diff_buffers, quick_open_files
 
 // PLAN-009 T-01: effective pattern 字面转义例程——14 元字符 Str.replace
@@ -298,10 +298,26 @@ store EditorStore {
         // 文件清写盘成 0B，008 T-04 同根拦截面）。
         var big_active bool = false
         var readonly_label str = ""
-        // PLAN-013 T-02: 模式切换链派生标量——激活 tab 的 lang 绑定值
-        // （big→"plain"=syntect 旁路[highlight.rs 白名单]，否则 "auto"；
-        // SyncByteMeta 重算，app.at Ident 绑定已证面[search prop 同形]）。
-        var lang_active str = "auto"
+        // PLAN-039: tab 只持久化手选语言 ID，路径和当前授权共同确定实际解析器。
+        var lang_active str = "plain"
+        var lang_source str = "plain"
+        var lang_plugin_id str = ""
+        var lang_reason str = ""
+        var lang_rev int = -1
+        var lang_generation int = 0
+        var lang_ticks int = 0
+        var lang_panel str = ""
+        var lang_choices list = []
+        var lang_installed list = []
+        var lang_market list = []
+        var market_busy bool = false
+        var market_status str = ""
+        var lsp_phase str = "off"
+        var lsp_pid int = 0
+        var lsp_pending str = ""
+        var lsp_symbols list = []
+        var lsp_locations list = []
+        var lsp_hover str = ""
         var outline_json str = "[]"
         var outline_jump_line int = 0
         // PLAN-1227: APE 宿主市场 / UI 面板 / 增权审批 / [DEV] 沙箱实时状态
@@ -617,6 +633,7 @@ store EditorStore {
         var diff_edit_pend bool = false
         var diff_edit_key str = ""
         var diff_edit_line int = 0
+        var diff_edit_column int = 0
         var diff_edit_return bool = false
         // PLAN-017 T-03: 净形 live 预览（G-3）。diff_buf_live_pend=
         // 内容变更防抖旗标（内容变更位单行标记，Tick 单拍合并消费——
@@ -779,7 +796,8 @@ store EditorStore {
         TabCtxMenu(int), CloseOthersTabs, CloseOthersActive, CloseCtxTab, TabMenuCancel,
         CloseManyContinue, AbortCloseMany, MoveTab(int, int), MoveTabKey(str, int),
         TabPress(int), TabDragMove(float, float), TabDragEnter(int), TabDragEnd(int), TabDragCancel,
-        SetManualLang(str), SessionSave, LoadPrefs, SavePrefs, PromoteRecent(str),
+        LanguagePanel(str), LangCatalog, LangPick(int), LangManage(str, int),
+        LangLocalPath(str), LangMarket(int), MarketPoll, LangTick, LspControl(str), SetManualLang(str), SessionSave, LoadPrefs, SavePrefs, PromoteRecent(str),
         PrefToggleWrap, PrefToggleLineNumbers, PrefToggleWhitespace,
         PrefSetTabWidth(int), PrefSetInsertSpaces(bool),
         RecentRemoveAt(int), RecentClear,
@@ -808,7 +826,7 @@ store EditorStore {
         // PLAN-032: Wave VI Base B (`process.task/v1`) + Base D (`language.lsp/v1`) 消息。
         TaskCatalogRefresh, TaskApplyPollJson(str), TaskRun, TaskPoll, TaskTick, TaskCancel,
         TaskProblemJump, TaskProblemJumpAt(int), TaskPanelToggle, TaskPanelClose,
-        LspRefreshSymbols, LspNavigate, LspFormat, ApeDocEmit(str), ApeDocDidSave, ApeDocDidChange,
+        LspRefreshSymbols, LspNavigate, LspGo(str), LspJump(int), SymbolJump(int), LspFormat, ApeDocEmit(str), ApeDocDidSave, ApeDocDidChange,
         // PLAN-033: Wave VI Base C (`editor.syntax/v2` + `editor.folding/v1` + `editor.decoration/v1`) 消息。
         ApeSyntaxViewportRefresh, ApeFoldingRefresh, ApeFoldToggleFirst, ApeDecorationsRefresh, ApeViewRefreshAll,
         // PLAN-011 T-02: env 旁路 Tick 消费臂（AUTO_DIFF_A 在档时首拍
@@ -898,6 +916,7 @@ store EditorStore {
             }
             // PLAN-003 T-02: ws 根解析入 back(ws_root 兜底 "." 语义不变)。
             .ws_dir = ws_root().wait
+            let lang_init str = code_editor_ape_action("{\"op\":\"autoedit.init\"}")
             .ws_name = file_basename(.ws_dir)
             .tree_nodes = json.to_value(tree(.ws_dir, 4).wait)
             .tree_expanded = ["src"]
@@ -1125,7 +1144,180 @@ store EditorStore {
         // ---- PLAN-008 T-03 内部 helper：状态栏字节保真三元组重算 ----
         // （激活 tab 的 bom/eol/readonly → 显示派生标量；结构/激活/元数据
         // 变更位调用，模板只读惯例。）
+        .LanguagePanel(panel) -> {
+            .lang_panel = panel
+            if panel == "packs" || panel == "languages" {
+                store.LangCatalog()
+            }
+        }
+        .LangCatalog -> {
+            let raw str = code_editor_ape_action("{\"op\":\"languages\"}")
+            let v = json.to_value(raw)
+            var choices list = []
+            var langs = v.languages ?? []
+            for item in langs {
+                if item.enabled {
+                    let name str = item.title
+                    let lid str = item.lang
+                    choices.push({title: name, lang: lid})
+                }
+            }
+            .lang_choices = choices
+            var plugins list = []
+            var installed = v.installed ?? []
+            for pkg in installed {
+                let pid str = pkg.id
+                let ver str = pkg.version
+                let onflag bool = pkg.enabled
+                let bundled bool = pkg.builtin
+                let pending bool = pkg.pending
+                let perms str = pkg.permissions
+                plugins.push({title: pid + "  " + ver, id: pid, enabled: onflag, builtin: bundled, pending: pending, permissions: perms})
+            }
+            .lang_installed = plugins
+            store.ApeRefresh()
+        }
+        .LangPick(idx) -> {
+            if idx >= 0 && idx < .lang_choices.len() {
+                let lid str = .lang_choices[idx].lang
+                store.SetManualLang(lid)
+                .lang_panel = ""
+            }
+        }
+        .LangLocalPath(path) -> { .ape_sideload_path = path }
+        .LangManage(cmd, idx) -> {
+            var pid str = ""
+            if idx >= 0 && idx < .lang_installed.len() {
+                pid = .lang_installed[idx].id
+            }
+            if pid != "" || cmd == "local" {
+                let req str = "{\"op\":\"manage\",\"cmd\":\"" + cmd + "\",\"id\":\"" + json_escape(pid) + "\",\"path\":\"" + json_escape(.ape_sideload_path) + "\"}"
+                let v = json.to_value(code_editor_ape_action(req))
+                .market_status = v.error ?? ""
+                if .market_status == "" {
+                    .market_status = "已更新 " + pid
+                    store.SyncByteMeta()
+                    store.LangCatalog()
+                }
+            }
+        }
+        .LangMarket(idx) -> {
+            if !.market_busy {
+                var req str = "{\"op\":\"market\"}"
+                if idx >= 0 && idx < .lang_market.len() {
+                    req = .lang_market[idx].request
+                }
+                let v = json.to_value(code_editor_ape_action(req))
+                .market_busy = v.pending ?? false
+                .market_status = v.error ?? ""
+                if .market_busy {
+                    .market_status = "正在验证签名和版本…"
+                }
+            }
+        }
+        .MarketPoll -> {
+            let raw str = code_editor_ape_action("{\"op\":\"market.poll\"}")
+            let v = json.to_value(raw)
+            .market_busy = v.pending ?? false
+            if !.market_busy {
+                .market_status = v.error ?? ""
+                if .market_status == "" {
+                    let pid str = v.id ?? ""
+                    if pid != "" {
+                        .market_status = "已验证 " + pid
+                        store.SyncByteMeta()
+                        store.LangCatalog()
+                    } else {
+                        var offered list = []
+                        var items = v.entries ?? []
+                        for item in items {
+                            let id str = item.id
+                            let ver str = item.version
+                            let digest str = item.digest
+                            let src str = item.source
+                            let kind str = item.point
+                            let req str = "{\"op\":\"market\",\"id\":\"" + json_escape(id) + "\",\"version\":\"" + json_escape(ver) + "\",\"digest\":\"" + json_escape(digest) + "\",\"source\":\"" + json_escape(src) + "\"}"
+                            offered.push({title: id + "  " + ver, detail: src + " · " + kind, request: req})
+                        }
+                        .market_status = "可用包 " + offered.len().str()
+                        .lang_market = offered
+                    }
+                }
+            }
+        }
+        .LspControl(op) -> {
+            if .tab >= 0 && .tab < .tabs.len() && .tabs[.tab].loaded && .tabs[.tab].kind == "file" && !.big_active {
+                let req str = "{\"action\":\"lsp\",\"op\":\"" + op + "\",\"key\":\"" + json_escape(.tabs[.tab].key) + "\",\"path\":\"" + json_escape(.tabs[.tab].path) + "\",\"workspace\":\"" + json_escape(.ws_dir) + "\",\"language\":\"" + json_escape(.lang_active) + "\"}"
+                let ctl = json.to_value(code_editor_ape_action(req))
+                .lsp_phase = ctl.phase ?? "off"
+                .lsp_pid = ctl.pid ?? 0
+                if op != "status" || .lsp_phase == "failed" {
+                    .lsp_err = ctl.err ?? ""
+                }
+                if op == "disable" {
+                    .lsp_pending = ""
+                }
+            }
+        }
+        .LangTick -> {
+            if .market_busy {
+                store.MarketPoll()
+            }
+            if .lsp_pending == "symbols" {
+                store.LspRefreshSymbols()
+            } else if .lsp_pending == "nav" {
+                store.LspNavigate()
+            } else if .lsp_pending == "format" {
+                store.LspFormat()
+            }
+            .lang_ticks = .lang_ticks + 1
+            if .lang_ticks >= 3 || .lang_source == "pending" || .lang_panel == "service" {
+                .lang_ticks = 0
+                if .lang_rev >= 0 && .tab >= 0 && .tab < .tabs.len() && .tabs[.tab].loaded && !.big_active {
+                    let req str = "{\"op\":\"paint\",\"key\":\"" + json_escape(.tabs[.tab].key) + "\"}"
+                    let painted = json.to_value(code_editor_ape_action(req))
+                    let rev int = painted.catalog ?? -1
+                    if rev != .lang_rev {
+                        store.SyncByteMeta()
+                    } else if .lang_active != "plain" && painted.source == "syntax_v1" {
+                        .lang_source = "syntax_v1"
+                        .ape_syn2_token_count = painted.token_count ?? 0
+                    } else if .lang_active != "plain" && painted.plugin_id == .lang_plugin_id {
+                        .lang_source = painted.source ?? "pending"
+                        .ape_syn2_token_count = painted.token_count ?? 0
+                        .ape_syn2_start_line = painted.start_line ?? 0
+                        .ape_syn2_end_line = painted.end_line ?? 0
+                        .ape_syn2_plugin_id = .lang_plugin_id
+                    }
+                    if .lsp_phase != "off" {
+                        store.LspControl("status")
+                    }
+                }
+            }
+        }
         .SyncByteMeta -> {
+            .lang_source = "plain"
+            .lang_reason = ""
+            .lang_plugin_id = ""
+            .lang_generation = 0
+            .ape_syn2_plugin_id = ""
+            .ape_syn2_start_line = 0
+            .ape_syn2_end_line = 0
+            .ape_syn2_token_count = 0
+            .lang_rev = -1
+            .lsp_pending = ""
+            .lsp_phase = "off"
+            .lsp_pid = 0
+            .lsp_symbol_count = 0
+            .lsp_outline_source = "none"
+            .outline_json = "[]"
+            .lsp_nav_count = 0
+            .lsp_nav_uri = ""
+            .lsp_nav_target_line = 0
+            .lsp_err = ""
+            .lsp_symbols = []
+            .lsp_locations = []
+            .lsp_hover = ""
             if .tab_count > 0 && .tab >= 0 && .tab < .tabs.len() {
                 if .tabs[.tab].kind == "plugin_tab" {
                     .bom_active = false
@@ -1143,75 +1335,28 @@ store EditorStore {
                     .readonly_active = .tabs[.tab].readonly
                     .editor_locked = .tabs[.tab].readonly || .tabs[.tab].state != "ready"
                     .big_active = .tabs[.tab].big
-                    var la str = "plain"
-                    let ml str = .tabs[.tab].manual_lang
-                    let lp str = .tabs[.tab].path.lower()
-                    if ml != "" {
-                        la = ml
-                    } else if .tabs[.tab].big {
-                        la = "plain"
-                    } else if lp == "" {
-                        la = "plain"
-                    } else if lp.ends_with(".at") || lp.ends_with(".au") {
-                        la = "auto"
-                    } else if lp.ends_with(".json") {
-                        if .tabs[.tab].loaded && env_str("AUTO_APE_ROOT").wait != "" {
-                            la = "ape:.json"
-                        } else {
-                            la = "json"
+                    .lang_active = "plain"
+                    .lang_label = "纯文本"
+                    if .big_active {
+                        .lang_label = "纯文本(大文件降级)"
+                        .lang_reason = "大文件"
+                    } else if .tabs[.tab].loaded && .tabs[.tab].state == "ready" {
+                        let ml str = .tabs[.tab].manual_lang
+                        let req str = "{\"op\":\"resolve\",\"manual\":\"" + json_escape(ml) + "\",\"path\":\"" + json_escape(.tabs[.tab].path) + "\"}"
+                        let choice = json.to_value(code_editor_ape_action(req))
+                        .lang_label = choice.display ?? "纯文本"
+                        .lang_active = choice.tag ?? "plain"
+                        .lang_rev = choice.revision ?? -1
+                        .lang_plugin_id = choice.plugin_id ?? ""
+                        .lang_generation = choice.generation ?? 0
+                        .lang_reason = choice.reason ?? ""
+                        if .lang_active != "plain" {
+                            .lang_source = "pending"
                         }
-                    } else if lp.ends_with(".toml") {
-                        if .tabs[.tab].loaded && env_str("AUTO_APE_ROOT").wait != "" {
-                            la = "ape:.toml"
-                        } else {
-                            la = "toml"
+                        if .tabs[.tab].path != "" {
+                            store.LspControl("bind")
                         }
-                    } else if lp.ends_with(".py") {
-                        if .tabs[.tab].loaded && env_str("AUTO_APE_ROOT").wait != "" {
-                            la = "ape:.py"
-                        } else {
-                            la = "python"
-                        }
-                    } else if lp.ends_with(".md") {
-                        if .tabs[.tab].loaded && env_str("AUTO_APE_ROOT").wait != "" {
-                            la = "ape:.md"
-                        } else {
-                            la = "markdown"
-                        }
-                    } else if lp.ends_with(".rs") {
-                        la = "rust"
-                    } else if lp.ends_with(".js") {
-                        la = "javascript"
-                    } else if lp.ends_with(".ts") {
-                        la = "typescript"
-                    } else {
-                        la = "plain"
                     }
-                    .lang_active = la
-                    var lname str = "纯文本"
-                    if la == "auto" {
-                        lname = "AutoLang"
-                    } else if la == "json" || la == "ape:.json" {
-                        lname = "JSON"
-                    } else if la == "toml" || la == "ape:.toml" {
-                        lname = "TOML"
-                    } else if la == "markdown" || la == "ape:.md" {
-                        lname = "Markdown"
-                    } else if la == "python" || la == "ape:.py" {
-                        lname = "Python"
-                    } else if la == "rust" {
-                        lname = "Rust"
-                    } else if la == "javascript" {
-                        lname = "JavaScript"
-                    } else if la == "typescript" {
-                        lname = "TypeScript"
-                    } else {
-                        lname = "纯文本"
-                    }
-                    if .tabs[.tab].big {
-                        lname = "纯文本(大文件降级)"
-                    }
-                    .lang_label = lname
                     .big_hint = ""
                     var rl str = ""
                     if .readonly_active {
@@ -1293,6 +1438,7 @@ store EditorStore {
                 if .tabs[.tab].kind == "file" {
                     .tabs[.tab].manual_lang = lang
                     store.SyncByteMeta()
+                    .lang_panel = ""
                     store.SessionSave()
                     console_log("lang: set " + .lang_label)
                 }
@@ -1301,11 +1447,7 @@ store EditorStore {
         }
 
         .RefreshOutline -> {
-            if .tab >= 0 && .tab < .tabs.len() && .tabs[.tab].loaded {
-                .outline_json = code_editor_ape_outline(.tabs[.tab].key)
-            } else {
-                .outline_json = "[]"
-            }
+            store.LspRefreshSymbols()
         }
 
         .OutlineJump -> {
@@ -1492,6 +1634,17 @@ store EditorStore {
             .console = console_lines()
         }
         .SrcChanged(i) -> {
+            .lsp_pending = ""
+            .lsp_symbol_count = 0
+            .lsp_outline_source = "none"
+            .outline_json = "[]"
+            .lsp_nav_count = 0
+            .lsp_nav_uri = ""
+            .lsp_nav_target_line = 0
+            .lsp_err = ""
+            .lsp_symbols = []
+            .lsp_locations = []
+            .lsp_hover = ""
             .edits = .edits + 1
             .startup_blank_key = ""
             var ready_edit bool = true
@@ -4032,6 +4185,7 @@ store EditorStore {
                             .diff_edit_key = .active_key
                             .diff_edit_pend = true
                             .diff_edit_line = line0
+                            .diff_edit_column = 0
                         }
                     }
                 }
@@ -4799,6 +4953,7 @@ store EditorStore {
                     } else {
                         .diff_edit_pend = true
                         .diff_edit_line = line0
+                        .diff_edit_column = 0
                         console_log("diff: 编辑跳转（装载中——" + path + "）")
                     }
                 } else {
@@ -4807,6 +4962,7 @@ store EditorStore {
                         .diff_edit_key = .active_key
                         .diff_edit_pend = true
                         .diff_edit_line = line0
+                        .diff_edit_column = 0
                         console_log("diff: 编辑跳转（新开——" + path + "）")
                     } else {
                         .diff_edit_return = false
@@ -4828,16 +4984,16 @@ store EditorStore {
                     }
                     i = i + 1
                 }
-                if idx < 0 {
+                if idx < 0 || .active_key != .diff_edit_key {
                     .diff_edit_pend = false
                     console_log("diff: 编辑跳转目标丢失（" + .diff_edit_key + "）")
                 } else {
                     if .tabs[idx].loaded {
-                        code_editor_set_cursor(.diff_edit_key, .diff_edit_line, 0)
+                        code_editor_set_cursor(.diff_edit_key, .diff_edit_line, .diff_edit_column)
                         .tabs[idx].cline = .diff_edit_line + 1
-                        .tabs[idx].ccol = 1
+                        .tabs[idx].ccol = .diff_edit_column + 1
                         .line = .diff_edit_line + 1
-                        .col = 1
+                        .col = .diff_edit_column + 1
                         .diff_edit_pend = false
                         console_log("diff: 编辑跳转落点（行 " + (.diff_edit_line + 1).str() + "——" + .tabs[idx].path + "）")
                     }
@@ -6154,7 +6310,7 @@ store EditorStore {
 
         // ---- PLAN-618 T-06: 文件浏览器树 ----
         .TreeToggle(id) -> {
-            .tree_expanded = toggle_id(.tree_expanded, id)
+            .tree_expanded = toggle_tree_id(.tree_expanded, id)
         }
         // 选中文件 → OpenByPath 语义:同路径 tab 已开则激活,否则读盘构造
         // 新 tab(Plan 626 T-05:静态演示表退役,path 存全路径,保存/再次匹配
@@ -6481,6 +6637,7 @@ store EditorStore {
                         .diff_edit_key = .active_key
                         .diff_edit_pend = true
                         .diff_edit_line = line0
+                        .diff_edit_column = 0
                     }
                 }
             }
@@ -6492,97 +6649,132 @@ store EditorStore {
             .task_panel_open = false
         }
         .LspRefreshSymbols -> {
-            if .tab >= 0 && .tab < .tabs.len() && .tabs[.tab].loaded {
+            .lsp_pending = ""
+            .lsp_outline_source = "none"
+            .lsp_symbol_count = 0
+            .lsp_symbols = []
+            .outline_json = "[]"
+            if .tab >= 0 && .tab < .tabs.len() && .tabs[.tab].loaded && !.big_active {
                 let raw str = code_editor_ape_lsp_symbols(.tabs[.tab].key, .tabs[.tab].path)
                 if raw != "" {
                     let v = json.to_value(raw)
                     .lsp_outline_source = v.source ?? "none"
                     .lsp_err = v.err ?? ""
-                    var outl = v.outline ?? []
-                    var sc int = 0
-                    for it in outl {
-                        sc = sc + 1
+                    var syms list = []
+                    var items = v.rows ?? []
+                    var tree_json str = ""
+                    for it in items {
+                        let name str = it.title ?? ""
+                        let ln int = it.line ?? 0
+                        let ch int = it.column ?? 0
+                        let depth int = it.level ?? 1
+                        var indent str = ""
+                        var n int = 1
+                        while n < depth && n < 10 {
+                            indent = indent + "    "
+                            n = n + 1
+                        }
+                        if tree_json != "" {
+                            tree_json = tree_json + ","
+                        }
+                        tree_json = tree_json + "{\"title\":\"" + json_escape(name) + "\",\"level\":" + depth.str() + ",\"line\":" + ln.str() + ",\"column\":" + ch.str() + "}"
+                        syms.push({title: indent + name, line: ln, column: ch})
                     }
-                    .lsp_symbol_count = sc
+                    .lsp_symbol_count = syms.len()
+                    .lsp_symbols = syms
+                    .outline_json = "[" + tree_json + "]"
+                    if v.pending {
+                        .lsp_pending = "symbols"
+                    }
                 }
-                .outline_json = code_editor_ape_outline(.tabs[.tab].key)
-            } else {
-                .lsp_outline_source = "none"
-                .lsp_symbol_count = 0
-                .outline_json = "[]"
             }
         }
+        .SymbolJump(idx) -> {
+            if idx >= 0 && idx < .lsp_symbols.len() {
+                let ln int = .lsp_symbols[idx].line
+                let ch int = .lsp_symbols[idx].column
+                code_editor_set_cursor(.active_key, ln, ch)
+                store.SyncCursor(.active_key)
+            }
+        }
+        .LspGo(mode) -> {
+            .lsp_nav_mode = mode
+            .lsp_nav_line = .line - 1
+            .lsp_nav_col = .col - 1
+            store.LspNavigate()
+        }
         .LspNavigate -> {
-            if .tab >= 0 && .tab < .tabs.len() && .tabs[.tab].loaded {
+            .lsp_pending = ""
+            if .tab >= 0 && .tab < .tabs.len() && .tabs[.tab].loaded && !.big_active {
                 let raw str = code_editor_ape_lsp_navigate(.tabs[.tab].key, .tabs[.tab].path, .lsp_nav_mode, .lsp_nav_line, .lsp_nav_col)
                 if raw != "" {
                     let v = json.to_value(raw)
                     .lsp_err = v.err ?? ""
+                    .lsp_hover = v.hover_text ?? ""
                     var locs = v.locations ?? []
-                    var ncnt int = 0
-                    var first_uri str = ""
-                    var tline0 int = 0
-                    var tcol0 int = 0
+                    var targets list = []
+                    .lsp_nav_uri = ""
+                    .lsp_nav_target_line = 0
                     for loc in locs {
-                        if ncnt == 0 {
-                            first_uri = loc.uri ?? ""
-                            tline0 = loc.range.start.line ?? 0
-                            tcol0 = loc.range.start.character ?? 0
+                        let tp str = loc.path ?? ""
+                        let ln int = loc.line ?? 0
+                        let ch int = loc.column ?? 0
+                        if targets.len() == 0 {
+                            .lsp_nav_uri = loc.uri ?? ""
+                            .lsp_nav_target_line = ln + 1
                         }
-                        ncnt = ncnt + 1
+                        targets.push({title: file_basename(tp) + "  " + (ln + 1).str() + ":" + (ch + 1).str(), line: ln, column: ch, path: tp})
                     }
-                    .lsp_nav_count = ncnt
-                    .lsp_nav_uri = first_uri
-                    if ncnt > 0 {
-                        .lsp_nav_target_line = tline0 + 1
-                        var tp str = first_uri
-                        if tp.starts_with("file:///") {
-                            tp = "" + tp.slice(8, tp.len())
-                        } else {
-                            if tp.starts_with("file://") {
-                                tp = "" + tp.slice(7, tp.len())
-                            }
-                        }
-                        tp = tp.replace("\\", "/")
-                        .active_tab_kind = "file"
-                        .active_plugin_tab_id = ""
-                        .diff_open = false
-                        var found int = -1
-                        var i int = 0
-                        while i < .tabs.len() {
-                            if found < 0 {
-                                let fk str = .tabs[i].kind
-                                let tpath str = .tabs[i].path
-                                if fk == "file" && tpath.replace("\\", "/") == tp {
-                                    found = i
-                                }
-                            }
-                            i = i + 1
-                        }
-                        if found >= 0 {
-                            store.TabActivate(found)
-                            code_editor_set_cursor(.active_key, tline0, tcol0)
-                            store.SyncCursor(.active_key)
-                        } else {
-                            if exists(tp).wait {
-                                store.OpenPath(tp)
-                                .diff_edit_key = .active_key
-                                .diff_edit_pend = true
-                                .diff_edit_line = tline0
-                            }
-                        }
+                    .lsp_nav_count = targets.len()
+                    .lsp_locations = targets
+                    if v.pending {
+                        .lsp_pending = "nav"
+                    } else if .lsp_nav_count == 1 && .lsp_nav_mode == "definition" {
+                        store.LspJump(0)
+                    }
+                }
+            }
+        }
+        .LspJump(idx) -> {
+            if idx >= 0 && idx < .lsp_locations.len() {
+                let tp str = .lsp_locations[idx].path
+                let ln int = .lsp_locations[idx].line
+                let ch int = .lsp_locations[idx].column
+                var found int = -1
+                var i int = 0
+                while i < .tabs.len() {
+                    let opened str = .tabs[i].path
+                    if .tabs[i].kind == "file" && opened.replace("\\", "/") == tp.replace("\\", "/") {
+                        found = i
+                    }
+                    i = i + 1
+                }
+                if found >= 0 {
+                    if found != .tab {
+                        store.TabActivate(found)
+                    }
+                    code_editor_set_cursor(.active_key, ln, ch)
+                    store.SyncCursor(.active_key)
+                } else if exists(tp).wait {
+                    store.OpenPath(tp)
+                    if .path_active == tp {
+                        .diff_edit_key = .active_key
+                        .diff_edit_pend = true
+                        .diff_edit_line = ln
+                        .diff_edit_column = ch
                     }
                 }
             }
         }
         .LspFormat -> {
+            .lsp_pending = ""
             if .tab >= 0 && .tab < .tabs.len() && .tabs[.tab].loaded {
                 if .tabs[.tab].big {
                     .lsp_err = "paged document"
                     .lsp_format_edits = 0
                     console_log("lsp format: blocked (big file)")
                 } else {
-                    if .tabs[.tab].readonly {
+                    if .tabs[.tab].readonly || .tabs[.tab].disk_readonly {
                         .lsp_err = "readonly"
                         .lsp_format_edits = 0
                         console_log("lsp format: blocked (readonly)")
@@ -6592,6 +6784,9 @@ store EditorStore {
                         if raw != "" {
                             let v = json.to_value(raw)
                             .lsp_err = v.err ?? ""
+                            if v.pending {
+                                .lsp_pending = "format"
+                            }
                             var edits = v.edits ?? []
                             var ecnt int = 0
                             var ejson str = ""

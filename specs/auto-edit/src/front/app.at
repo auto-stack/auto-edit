@@ -37,6 +37,7 @@ widget App {
     // PLAN-034: explicit entry timer interval (checked package timer detection
     // reads the entry component's own fields).
     model { var interval int = 800 }
+    msg { LangInstall(int), LangPick(int), LangApprove(int), LangRevoke(int), LangAuthorize(int), LangRollback(int), LangRestore(int), LangRemove(int), LangLocalPath(str), SymbolJump(int), LspJump(int) }
     // ---- Plan 451: actions 声明块（原 auto-edit.at，DSL 化）----
     // 三源绑定：shortcut（键盘回退层，DSL onkeydown 之下）、menubar/toolbar
     // （view 中占位标签的配置合成）、MCP 自动化同源。enabled_if/checked_if
@@ -195,14 +196,9 @@ widget App {
                         menubar-trigger "语言"
                         menubar-content {
                             menubar-item (title: "自动语言") { onclick: .LangAuto }
-                            menubar-item (title: "AutoLang") { onclick: .LangAutoLang }
-                            menubar-item (title: "JSON") { onclick: .LangJson }
-                            menubar-item (title: "TOML") { onclick: .LangToml }
-                            menubar-item (title: "Markdown") { onclick: .LangMd }
-                            menubar-item (title: "Python") { onclick: .LangPy }
-                            menubar-item (title: "Rust") { onclick: .LangRust }
-                            menubar-item (title: "JavaScript") { onclick: .LangJs }
-                            menubar-item (title: "TypeScript") { onclick: .LangTs }
+                            menubar-item (title: "选择语言…") { onclick: .LangSelect }
+                            menubar-item (title: "管理语言包…") { onclick: .LangPacks }
+                            menubar-item (title: "符号与导航…") { onclick: .LangServices }
                             menubar-item (title: "纯文本") { onclick: .LangPlain }
                         }
                     }
@@ -232,6 +228,10 @@ widget App {
                     }
                 }
                 toolbar (style: "ml-auto") {}
+                button (text: "语言服务", variant: "text") {
+                    onclick: .LangServices
+                    style: "h-6 px-2 text-[12px] shrink-0"
+                }
             }
             // PLAN-618 T-06: 左文件浏览器树 + 右编辑区双列。tab 条/编辑区
             // 仍留在根视图(Plan 449 vm 组件边界约束指的是组件子树,容器
@@ -276,6 +276,12 @@ widget App {
                                 onclick: .ActApeRefresh
                                 style: "h-5 px-1 text-[10px] text-muted-foreground"
                             }
+                        }
+                        row (style: "gap-1 items-center") {
+                            button (text: "选择语言", variant: "outline") { onclick: .LangSelect
+                                style: "text-[11px] h-6 px-2" }
+                            button (text: "语言包市场", variant: "outline") { onclick: .LangPacks
+                                style: "text-[11px] h-6 px-2" }
                         }
                         text .store.ape_summary { style: "text-[11px] text-muted-foreground px-1" }
                         if .store.ape_panel_title != "" {
@@ -1036,6 +1042,151 @@ widget App {
                         }
                     }
                 }
+                if .store.lang_panel != "" {
+                    col (style: "w-72 shrink-0 border-l border-border bg-card p-3 gap-2 overflow-hidden") {
+                        row (style: "items-center gap-1 w-full h-7 shrink-0") {
+                            text .store.lang_label { style: "font-bold text-[13px] flex-1" }
+                            button (text: "关闭面板", variant: "text") { onclick: .LangClose
+                                style: "text-[11px] px-1 h-6 text-muted-foreground" }
+                        }
+                        if .store.lang_plugin_id != "" {
+                            text .store.lang_plugin_id { style: "text-xs text-muted-foreground" }
+                        }
+                        if .store.lang_reason != "" {
+                            text .store.lang_reason { style: "text-xs text-muted-foreground" }
+                        }
+                        row (style: "gap-2 shrink-0 items-center") {
+                            button (text: "语种", variant: "text") { onclick: .LangSelect
+                                style: "text-xs h-6 px-2" }
+                            button (text: "插件", variant: "text") { onclick: .LangPacks
+                                style: "text-xs h-6 px-2" }
+                            button (text: "导航", variant: "text") { onclick: .LangServices
+                                style: "text-xs h-6 px-2" }
+                        }
+                        if .store.lang_panel == "languages" {
+                            row (style: "gap-2 shrink-0") {
+                                button (text: "自动识别", variant: "outline") { onclick: .LangAuto
+                                    style: "text-xs h-7 px-2" }
+                                button (text: "纯文本", variant: "outline") { onclick: .LangPlain
+                                    style: "text-xs h-7 px-2" }
+                            }
+                            col (style: "flex-1 w-full overflow-y-auto gap-1") {
+                                for li, lang in .store.lang_choices {
+                                    row (style: "w-full shrink-0") {
+                                        button (text: lang.title, variant: "text") { onclick: .LangPick(li)
+                                            style: "h-6 text-xs justify-start w-full px-1" }
+                                    }
+                                }
+                            }
+                        }
+                        if .store.lang_panel == "packs" {
+                            button (text: "刷新签名市场", variant: "outline") { onclick: .LangMarket
+                                style: "text-xs px-2 h-7 shrink-0" }
+                            row (style: "w-full gap-1 items-center shrink-0") {
+                                input (id: "language-package") {
+                                    value: .store.ape_sideload_path
+                                    placeholder: "本地 .apepkg 路径"
+                                    oninput: .LangLocalPath
+                                    style: "h-7 text-xs flex-1 min-w-0"
+                                }
+                                button (text: "侧载", variant: "outline") { onclick: .LangSideload
+                                    style: "h-7 px-2 text-xs" }
+                            }
+                            if .store.market_status != "" {
+                                text .store.market_status { style: "text-xs text-muted-foreground" }
+                            }
+                            col (style: "flex-1 w-full overflow-y-auto gap-2") {
+                                for mi, offered in .store.lang_market {
+                                    col (style: "gap-1 w-full shrink-0") {
+                                        text offered.title { style: "font-bold text-xs" }
+                                        text offered.detail { style: "text-[11px] text-muted-foreground" }
+                                        button (text: "安装或更新", variant: "outline") { onclick: .LangInstall(mi)
+                                            style: "text-xs px-1 h-6" }
+                                    }
+                                }
+                                text "已安装" { style: "text-xs font-bold text-muted-foreground" }
+                                for pi, pkg in .store.lang_installed {
+                                    col (style: "w-full shrink-0 gap-1") {
+                                        text pkg.title { style: "text-xs font-mono" }
+                                        if pkg.pending {
+                                            text pkg.permissions { style: "text-xs text-destructive" }
+                                            button (text: "批准新增权限", variant: "outline") { onclick: .LangApprove(pi)
+                                                style: "text-xs px-1 h-6" }
+                                        }
+                                        row (style: "w-full gap-1") {
+                                            if pkg.enabled {
+                                                button (text: "停用", variant: "outline") { onclick: .LangRevoke(pi)
+                                                    style: "text-xs h-6 px-1" }
+                                            } else {
+                                                button (text: "启用", variant: "outline") { onclick: .LangAuthorize(pi)
+                                                    style: "text-xs h-6 px-1" }
+                                            }
+                                            button (text: "回滚", variant: "text") { onclick: .LangRollback(pi)
+                                                style: "text-xs h-6 px-1" }
+                                            if pkg.builtin {
+                                                button (text: "恢复内置版", variant: "text") { onclick: .LangRestore(pi)
+                                                    style: "text-xs h-6 px-1" }
+                                            } else {
+                                                button (text: "卸载", variant: "text") { onclick: .LangRemove(pi)
+                                                    style: "text-xs h-6 px-1" }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if .store.lang_panel == "service" {
+                            text "外部 LSP · ${.store.lsp_phase}" { style: "text-xs font-bold" }
+                            if .store.lang_active != "plain" && !.store.big_active {
+                                row (style: "items-center gap-2 shrink-0") {
+                                    button (text: "启用 LSP", variant: "outline") { onclick: .LspEnable
+                                        style: "h-7 px-2 text-xs" }
+                                    button (text: "关闭 LSP", variant: "outline") { onclick: .LspDisable
+                                        style: "h-7 px-2 text-xs" }
+                                }
+                            } else {
+                                text "当前文档使用纯文本模式" { style: "text-xs text-muted-foreground" }
+                            }
+                            if .store.lsp_err != "" {
+                                text .store.lsp_err { style: "text-xs text-destructive" }
+                            }
+                            col (style: "h-px w-full bg-border")
+                            row (style: "items-center gap-2 shrink-0") {
+                                button (text: "文档符号", variant: "outline") { onclick: .LspRefreshSymbols
+                                    style: "h-7 px-2 text-xs" }
+                                button (text: "格式化文档", variant: "outline") { onclick: .LspFormat
+                                    style: "h-7 px-2 text-xs" }
+                            }
+                            row (style: "items-center gap-1 shrink-0") {
+                                button (text: "转到定义", variant: "text") { onclick: .LspDefinition
+                                    style: "h-6 px-1 text-xs" }
+                                button (text: "悬停信息", variant: "text") { onclick: .LspHover
+                                    style: "h-6 px-1 text-xs" }
+                                button (text: "查找引用", variant: "text") { onclick: .LspReferences
+                                    style: "h-6 px-1 text-xs" }
+                            }
+                            if .store.lsp_hover != "" {
+                                text .store.lsp_hover { style: "font-mono text-xs" }
+                            }
+                            if .store.lsp_pending != "" {
+                                text "等待语言服务器…" { style: "text-xs text-muted-foreground" }
+                            }
+                            col (style: "flex-1 w-full overflow-y-auto") {
+                                col (style: "gap-1 w-full") {
+                                    for li, loc in .store.lsp_locations {
+                                        button (text: loc.title, variant: "text") { onclick: .LspJump(li)
+                                            style: "h-6 text-xs justify-start w-full px-1" }
+                                    }
+                                    text "符号 ${.store.lsp_symbol_count} · ${.store.lsp_outline_source}" { style: "text-xs text-muted-foreground" }
+                                    for si, sym in .store.lsp_symbols {
+                                        button (text: sym.title, variant: "text") { onclick: .SymbolJump(si)
+                                            style: "font-mono text-xs h-6 justify-start w-full px-1" }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
 
             // Plan 422 P3: 坐标锚弹层 —— 右键编辑器时 EditorCtx(x, y) 记录
@@ -1207,6 +1358,7 @@ widget App {
             store.TaskTick()
             // PLAN-034: debounced recovery draft backup.
             store.DraftTick()
+            store.LangTick()
         }
         .TabActivate(i) -> { store.TabActivate(i) }
         .SrcChanged(i) -> { store.SrcChanged(i) }
@@ -1286,6 +1438,28 @@ widget App {
         .RecentRemove(i) -> { store.RecentRemoveAt(i) }
         .RecentClear -> { store.RecentClear() }
         .PrefToggleWrap -> { store.PrefToggleWrap() }
+        .LangPacks -> { store.LanguagePanel("packs") }
+        .LangSelect -> { store.LanguagePanel("languages") }
+        .LangMarket -> { store.LangMarket(-1) }
+        .LangInstall(idx) -> { store.LangMarket(idx) }
+        .LangPick(idx) -> { store.LangPick(idx) }
+        .LangLocalPath(path) -> { store.LangLocalPath(path) }
+        .LangSideload -> { store.LangManage("local", -1) }
+        .LangRevoke(idx) -> { store.LangManage("revoke", idx) }
+        .LangAuthorize(idx) -> { store.LangManage("authorize", idx) }
+        .LangApprove(idx) -> { store.LangManage("approve", idx) }
+        .LangRestore(idx) -> { store.LangManage("restore", idx) }
+        .LangRollback(idx) -> { store.LangManage("rollback", idx) }
+        .LangRemove(idx) -> { store.LangManage("uninstall", idx) }
+        .LangServices -> { store.LanguagePanel("service") }
+        .LangClose -> { store.LanguagePanel("") }
+        .LspEnable -> { store.LspControl("enable") }
+        .LspDisable -> { store.LspControl("disable") }
+        .LspDefinition -> { store.LspGo("definition") }
+        .LspHover -> { store.LspGo("hover") }
+        .LspReferences -> { store.LspGo("references") }
+        .LspJump(idx) -> { store.LspJump(idx) }
+        .SymbolJump(idx) -> { store.SymbolJump(idx) }
         .LangAuto -> { store.SetManualLang("") }
         .LangAutoLang -> { store.SetManualLang("auto") }
         .LangJson -> { store.SetManualLang("json") }

@@ -20,6 +20,12 @@ widget StatusBar {
             col (style: "h-px w-full bg-border")
             row (style: "h-6 items-center bg-muted/30 shrink-0 w-full gap-3 px-2") {
                 text .store.lang_label { style: status_text }
+                if .store.lang_source == "apg_cst" {
+                    text "APE · AutoParser" { style: status_alt }
+                }
+                if .store.lsp_phase != "off" {
+                    text "LSP · ${.store.lsp_phase}" { style: status_alt }
+                }
                 text .store.encoding_label { style: status_text }
                 // PLAN-008 T-03: 字节保真显示位（激活 tab 派生标量，
                 // SyncByteMeta 重算——编码面三标记 + 行尾形态）。

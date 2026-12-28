@@ -1,0 +1,8 @@
+// Keep the shared tree implementation behind a small import boundary. The
+// checked package loader then discovers the external blueprint without
+// compiling the complete editor store a second time on a cold launch.
+use bps.navigation.filetree.tree_util: toggle_id
+
+pub fn toggle_tree_id(ids List, id str) List {
+    return toggle_id(ids, id)
+}
