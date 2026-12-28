@@ -90,6 +90,28 @@ class Probe:
             check(paint["start_line"] == 0 and 0 < paint["end_line"] < 256, "unbounded viewport")
         item = dict(state=state, paint=paint, document=doc, seconds=time.monotonic() - self.started)
         self.report["frames"][label] = item
+        # The state probe reports a draw before the compositor presents the
+        # corresponding pixels. Recheck the original revision after capture.
+        attempts = 0
+        stop = min(self.deadline, time.monotonic() + 1.5)
+        while True:
+            attempts += 1
+            item["captures"] = attempts
+            try:
+                self.capture(label, item)
+                break
+            except AssertionError:
+                if self.proc.poll() is not None or time.monotonic() >= stop:
+                    raise
+                time.sleep(0.055)
+        after = self.read()
+        check(after and after[0]["active_key"] == state["active_key"]
+              and after[2]["bytes"] == doc["bytes"]
+              and all(after[1].get(k) == paint.get(k) for k in ("revision", "source", "generation")),
+              "document changed across pixel capture")
+        return paint
+
+    def capture(self, label, item):
         frame = screenshot(self.display, self.proc)
         frame.save(self.out / (label + ".png"), compress_level=2)
         check_pixels(frame, "", item.setdefault("pixels", {}))
@@ -111,7 +133,6 @@ class Probe:
             ink = sum(r > g + 50 and r > b + 50 for r, g, b in region.getdata())
             item["pixels"]["underline"] = ink
             check(ink >= 8 if label == "broken" else ink == 0, "syntax underline mismatch")
-        return paint
 
     def click(self, label):
         button = poll(self.proc, self.deadline,
