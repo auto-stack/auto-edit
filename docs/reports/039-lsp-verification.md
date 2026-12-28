@@ -1,6 +1,6 @@
-# PLAN-039 外部 LSP 实窗验证 · Linux aarch64
+# PLAN-039 本地导航与外部 LSP 实窗验证 · Linux aarch64
 
-[计划 V-07、V-08](../plans/039-ape-autoparser-default.md) 在最终 ZIP 解压程序上首轮 **9/11 通过**。真实主链的功能断言通过，但超过单例 10 秒上限。普通请求挂起时有一次未观察到输入，原命令复跑通过。保留两次失败，不能据此判定全部验收通过。
+[计划 V-06～V-08](../plans/039-ape-autoparser-default.md) 在 Linux 实窗仍有未通过项。V-06 跳到远端行时视口未跟随。V-07、V-08 在 `7b40e591` 解压程序上首轮 **9/11 通过**。真实主链的功能断言通过，但超过单例 10 秒上限。普通请求挂起时有一次未观察到输入，原命令复跑通过。保留两次失败，不能据此判定全部验收通过。
 
 ## 环境与证据
 
@@ -8,13 +8,13 @@
 
 | 输入 | SHA-256 |
 |---|---|
-| 最终 ZIP 解压的 auto-edit | `7b40e5914d4f8f8981381007fea76d8a31720c2fa003126b502d90acd9919ecf` |
+| $A/final/payload/auto-edit | `7b40e5914d4f8f8981381007fea76d8a31720c2fa003126b502d90acd9919ecf` |
 | 外置 auto-lsp | `4b65beb13192d2b97854db357bf1d9bff01132c776907bfa81111ea1755582f3` |
 | auto-ape | `37cc8c4b6021e4ca862f852e7aa8835db64cbec5f60dd21983898c9738e97b06` |
 
 `auto-ape` 用临时测试密钥签名、安装并授权 `autoedit.auto-lang-dev`，已授予 `process.lsp`。服务器与语言包分开提供。仅 `hung`、`blocked`、`crash`、`stale` 使用故障替身。
 
-## 结果
+## V-07、V-08 结果
 
 表内耗时取脚本 `seconds`，含启动、实窗交互和清理。首轮合计 68.488 秒，含复跑共 76.415 秒。外层 `/usr/bin/time` 分别为 69.72 和 77.77 秒。
 
@@ -35,9 +35,9 @@
 
 主链中本地定义从第 5 行调用处跳到第 1 行第 4 列。真实进程工作目录为 `workspace A`，符号 `helper` 和 `caller` 的零基坐标分别为 (0, 3) 和 (3, 3)，同一进程返回两条引用，URI 含 `workspace%20A`。首屏、编辑、保存、定义、就绪、复用和停用各次绘制来源均为 `apg_cst`。停用时进程轨迹有 `SIGKILL` 和 `wait4` 回收记录。
 
-本轮只覆盖 Linux 和 Auto 示例。未在每个故障下重复验证跳转，也未覆盖 Windows、全语言矩阵或无缓存首开。
+上表只覆盖 Linux 和 Auto 示例。未在每个故障下重复验证跳转，也未覆盖 Windows、全语言矩阵或无缓存首开。
 
-## 复跑
+## V-07、V-08 复跑
 
 从 AutoEdit 仓库根目录运行[实窗脚本](../../specs/auto-edit/tests/ape_lsp_optin_e2e.py)。将 `A` 设为上述证据根目录的绝对路径。需 Python 3.11 以上、Pillow、psutil、python-xlib、Xvfb、strace。下例按本机 CPU 范围运行。准备阶段只执行一次，独立目录首次运行包含冷启动成本。`--trace-all` 延长采证窗口，单例超过 10 秒仍返回失败。
 
@@ -57,3 +57,31 @@ do
 done
 test "$failures" -eq 0
 ```
+
+## V-06 本地跨文件导航
+
+使用 [f1066fc 的导航脚本](../../specs/auto-edit/tests/ape_local_navigation_e2e.py) 和 `7b40e591`。启动目录为独立的 `launcher`，工程 A 与 B 都有 `lib.py` 声明 `helper`。A 内单定义应自动跳转，同名用例增加 `alpha.py` 并点击第二个候选。每例都从新的 `main.py` 打开，从未打开过目标。证据在 `$A/zip-nav-1/<下表目录>/`。
+
+| 证据目录 | 目标 | 秒 | 结果 |
+|---|---|---:|---|
+| `unique-o7k2cm2x` | 单定义 11:5 | 4.723 | 通过，目标在绘制区间内 |
+| `duplicate-a0aom6sn` | 同名第二项 11:5 | 5.517 | 通过，选中 A 的 lib.py |
+| `duplicate-2mec7xt2` | 同名第二项 71:5 | 12.683 | **失败**，视口仍在第 1～36 行 |
+| `unique-a4v_wjjq` | 单定义 71:5 | 12.708 | **失败**，视口仍在第 1～36 行 |
+
+四例都显示 `function helper()`，引用含本文件 3:5 和带中文、emoji 的 CRLF 行 4:19，以及 A 中的对应声明。没有工程 B 的结果或外部服务进程。新标签路径和光标正确，大纲记录 `Box` 为一级、`method` 为二级。远端两例中，`end.png` 底部显示 71:5，但仍绘制文件开头。等待 7 秒后 `case.json` 的 `last_paint` 仍为 `apg_cst` 的零基区间 `[0, 36)`，目标行 70 不可见。该失败与是否存在同名项无关。
+
+复跑时将 `--case` 换成 `unique` 测单定义，`--line 11` 测短文件对照。每次调用在同一隔离测试用户下创建全新样本工程和 Xvfb。
+
+```bash
+python3 -B specs/auto-edit/tests/ape_local_navigation_e2e.py \
+  --binary "$A/final/payload/auto-edit" --artifacts "$A/v06-rerun" \
+  --case duplicate --line 71 --trace-all
+```
+
+## 只读保护修订包上的 V-07 复验
+
+`$A/readonly/payload/auto-edit` 的 SHA-256 为 `a5386095b9724bc4d4011e35e64b45bfe21d8623c343e1ae5b45291e2713d3ea`。用 `f1066fc` 的脚本在同一测试用户上复验，替换上方命令中的 `--binary`，按顺序运行 `real` 和 `restart`。证据仍在 `$A/zip-lsp-1/`。
+
+- `real-kasjdu59` 通过全部功能断言。启用前零启动，PID 1697497 完成真实符号与引用，关闭后回收。耗时 **10.568 秒，超出 10 秒**。
+- `restart-1b79v6i0` 复用上例恢复目录，4.179 秒通过，默认关闭且无进程。
