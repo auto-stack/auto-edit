@@ -264,7 +264,13 @@ class WindowProbe:
         self.shot("saved")
         start = clock()
         self.keypress("w", ctrl=True)
-        self.until(lambda: self.state().get("active_key") != self.key, "closed tab")
+
+        def tab_closed():
+            state = self.state()
+            if state.get("tab_count") == 0 and state.get("active_key") == "":
+                return state
+
+        self.info["after_close_state"] = self.until(tab_closed, "closed tab")
         self.info["close_s"] = clock() - start
 
         def released():
@@ -272,15 +278,22 @@ class WindowProbe:
                 retained = self.editor()
                 self.info["after_close"] = retained
             except RuntimeError as exc:
-                self.info["key_lookup"] = str(exc)
-                return "not found" in str(exc) or "closed" in str(exc)
+                self.info.setdefault("closed_key_checks", []).append(
+                    {"at_s": clock() - start, "key": self.key, "reply": str(exc)})
+                return str(exc) in {"Error: CodeEditor key not found", "Error: CodeEditor closed"}
             return False
-        self.info["after_close_state"] = self.state()
+
         self.shot("closed")
         try:
             self.info["editor_released"] = bool(self.until(released, "released editor key", 2))
         except AssertionError:
             self.info["editor_released"] = False
+        if self.info["editor_released"]:
+            self.info["first_unavailable_s"] = clock() - start
+            # Exercise a second observation after the closing view has had
+            # time to redraw. A single lookup can race its last mounted frame.
+            time.sleep(0.25)
+            self.info["editor_released"] = bool(tab_closed() and released())
         retained = self.info.get("after_close", {})
         paint = retained.get("paint", {})
         # The old Iced view may register a new empty core before unmounting.
@@ -345,6 +358,7 @@ def main():
         if expected:
             check(report["body_released"], "closed document remains accessible")
             check(report["parser_released"], "closed editor still has an active or pending parser")
+            check(report["editor_released"], "closed editor is still registered")
         report["ok"] = True
     except Exception as exc:
         report["error"] = f"{type(exc).__name__}: {exc}"
