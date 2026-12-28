@@ -93,6 +93,19 @@ class Probe:
         frame = screenshot(self.display, self.proc)
         frame.save(self.out / (label + ".png"), compress_level=2)
         check_pixels(frame, "", item.setdefault("pixels", {}))
+        if self.path.name == "hello.py":
+            # A plain frame must fail the same color check even with the original
+            # revision and positive syntax metadata available from "loaded".
+            if label == "manual-plain":
+                try:
+                    check_pixels(frame, "hello.py", item["pixels"])
+                except AssertionError as exc:
+                    check("lost its syntax color" in str(exc), f"wrong negative control: {exc}")
+                    item["rejected_as_python"] = str(exc)
+                else:
+                    raise AssertionError("plain text still paints Python syntax")
+            else:
+                check_pixels(frame, "hello.py", item["pixels"])
         if label in {"broken", "fixed"}:
             region = frame.crop((266, 81, 282, 86))
             ink = sum(r > g + 50 and r > b + 50 for r, g, b in region.getdata())
