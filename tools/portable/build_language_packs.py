@@ -16,7 +16,7 @@ import subprocess
 import tempfile
 
 HERE = Path(__file__).resolve().parent
-STACK = HERE.parents[2]
+STACK = Path(os.environ.get("AUTOSTACK_ROOT") or HERE.parents[2]).resolve()
 INPUTS = HERE / "language_packs"
 SCHEMA = "autoedit.languages/v1"
 AUTO_PROFILES = {
@@ -177,10 +177,13 @@ def build(parser, ape, out, publisher=None, sign_key=None):
         stage = Path(temp)
         directory = stage / "packs"
         if not sign_key:
-            publisher = "autoedit-local"
             sign_key = stage / "dev-key.json"
             run(ape, "keygen", sign_key)
         pair = json.loads(sign_key.read_text(encoding="utf-8"))
+        # A fresh local key must not collide with a previous installation's pinned trust.
+        if not publisher:
+            key_hash = hashlib.sha256(bytes.fromhex(pair["public_key_hex"])).hexdigest()
+            publisher = f"autoedit-local-{key_hash[:16]}"
         signer = {"publisher": publisher, "key_id": pair["key_id"],
                   "public_key_hex": pair["public_key_hex"]}
         assemble(directory, stage, parser, publisher, sign_key)
