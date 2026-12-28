@@ -1,0 +1,11 @@
+folds(version: 1) {
+    rule(of: "block", kind: "region", min-lines: 2)
+    rule(of: "type-item", kind: "region", min-lines: 2)
+    token(of: "age-block-comment", kind: "comment", min-lines: 2)
+    rule(of: "age-node-c-item", kind: "region", min-lines: 2)
+    rule(of: "age-store-item", kind: "region", min-lines: 2)
+    rule(of: "age-model-member", kind: "region", min-lines: 2)
+    rule(of: "age-view-member", kind: "region", min-lines: 2)
+    rule(of: "age-on-widget-member", kind: "region", min-lines: 2)
+    rule(of: "age-on-widget-handler", kind: "region", min-lines: 2)
+}

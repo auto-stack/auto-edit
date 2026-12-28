@@ -1,0 +1,8 @@
+// Local symbol and reference
+fn increment(value int) int {
+    return value + 1
+}
+
+fn main() int {
+    return increment(41)
+}

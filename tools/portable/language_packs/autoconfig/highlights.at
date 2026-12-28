@@ -1,0 +1,12 @@
+highlights(version: 1) {
+    token(of: "line-comment", capture: "comment")
+    token(of: "hash-comment", capture: "comment")
+    token(of: "str-lit", capture: "string")
+    token(of: "int-lit", capture: "number")
+    token(of: "affix-num", capture: "number")
+    token(of: "true-kw", capture: "constant")
+    token(of: "false-kw", capture: "constant")
+    path(match: "cfg-doc-key > @key", capture: "property")
+    path(match: "cfg-node-head > @word", capture: "keyword")
+    path(match: "cfg-node-id > @id", capture: "type")
+}

@@ -1,0 +1,5 @@
+outline(version: 1) {
+    symbol(rule: "cfg-pair", kind: "key", name: "@key")
+    symbol(rule: "cfg-json-entry", kind: "key", name: "@key")
+    symbol(rule: "cfg-node", kind: "section", name: "@head", detail: "@tail")
+}

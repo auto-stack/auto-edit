@@ -1,0 +1,8 @@
+outline(version: 1) {
+    symbol(rule: "fn-item", kind: "function", name: "@name", detail: "@params")
+    symbol(rule: "type-item", kind: "struct", name: "@name")
+    symbol(rule: "age-node-c-item", kind: "class", name: "@name")
+    symbol(rule: "age-store-item", kind: "module", name: "@name")
+    symbol(rule: "style-item", kind: "variable", name: "@name")
+    symbol(rule: "const-item", kind: "variable", name: "@name")
+}

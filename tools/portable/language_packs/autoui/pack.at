@@ -1,0 +1,8 @@
+pack(
+    id: "auto.lang.autoui",
+    version: "0.1.0",
+    language: "autoui",
+    suffixes: [".au"],
+    host: "autoedit",
+    host_api: "1.0.0"
+)

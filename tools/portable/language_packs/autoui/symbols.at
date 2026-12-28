@@ -1,0 +1,12 @@
+symbols(version: 1) {
+    ref-token(token: "ident")
+    decl(rule: "fn-item", kind: "function", name: "@name", params: "@params", ret: "@ty", body: "@body")
+    decl(rule: "type-item", kind: "struct", name: "@name")
+    decl(rule: "age-node-c-item", kind: "class", name: "@name", params: "@params")
+    decl(rule: "age-store-item", kind: "module", name: "@name")
+    decl(rule: "style-item", kind: "const", name: "@name")
+    decl(rule: "const-item", kind: "const", name: "@name")
+    import(rule: "age-use-sym-item", path: "@module")
+    import(rule: "age-use-module-item", path: "@module")
+    import(rule: "use-item-p", path: "@path")
+}

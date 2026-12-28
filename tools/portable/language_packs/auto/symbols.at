@@ -1,0 +1,7 @@
+symbols(version: 1) {
+    ref-token(token: "ident")
+    decl(rule: "fn-item", kind: "function", name: "@name", params: "@params", ret: "@ty", body: "@body")
+    decl(rule: "type-item", kind: "struct", name: "@name")
+    decl(rule: "enum-item", kind: "enum", name: "@name")
+    decl(rule: "spec-item", kind: "interface", name: "@name")
+}

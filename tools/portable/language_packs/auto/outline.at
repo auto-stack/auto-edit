@@ -1,0 +1,6 @@
+outline(version: 1) {
+    symbol(rule: "fn-item", kind: "function", name: "@name", detail: "@params")
+    symbol(rule: "type-item", kind: "struct", name: "@name")
+    symbol(rule: "enum-item", kind: "enum", name: "@name")
+    symbol(rule: "spec-item", kind: "interface", name: "@name")
+}

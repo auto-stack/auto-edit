@@ -1,0 +1,29 @@
+{
+  "version": "0.1.0",
+  "languages": {
+    "auto":       {"display":"Auto",       "suffixes":[".at"],                                   "capabilities":["HLQ1","FLD1","OUT1","SYM1"]},
+    "autoui":     {"display":"AutoUI",     "suffixes":[".au"],                                   "capabilities":["HLQ1","FLD1","OUT1","SYM1"],"lsp":"auto"},
+    "autoconfig": {"display":"Auto Config","suffixes":[".autoconfig"],"filenames":["pac.at"],     "capabilities":["HLQ1","FLD1","OUT1"]},
+    "autodown":   {"display":"AutoDown",   "suffixes":[".ad"],                                   "capabilities":["HLQ1","FLD1","OUT1","INJ1"]},
+    "c":          {"display":"C",          "suffixes":[".c",".h"],                               "capabilities":["HLQ1","FLD1","OUT1","SYM1"]},
+    "cpp":        {"display":"C++",        "suffixes":[".cpp",".cc",".cxx",".hpp",".hh",".hxx"], "capabilities":["HLQ1","FLD1","OUT1","SYM1"]},
+    "css":        {"display":"CSS",        "suffixes":[".css"],                                  "capabilities":["HLQ1","FLD1","OUT1"]},
+    "dockerfile": {"display":"Dockerfile", "suffixes":[".dockerfile"],"filenames":["Dockerfile","Dockerfile.*"],"capabilities":["HLQ1","FLD1","OUT1","SYM1"]},
+    "go":         {"display":"Go",         "suffixes":[".go"],                                   "capabilities":["HLQ1","FLD1","OUT1","SYM1"]},
+    "html":       {"display":"HTML",       "suffixes":[".html",".htm"],                          "capabilities":["HLQ1","FLD1","OUT1","INJ1"]},
+    "java":       {"display":"Java",       "suffixes":[".java"],                                 "capabilities":["HLQ1","FLD1","OUT1","SYM1"]},
+    "json":       {"display":"JSON",       "suffixes":[".json"],                                 "capabilities":["HLQ1","FLD1"]},
+    "lua":        {"display":"Lua",        "suffixes":[".lua"],                                  "capabilities":["HLQ1","FLD1","OUT1","SYM1"]},
+    "markdown":   {"display":"Markdown",   "suffixes":[".md",".markdown"],                       "capabilities":["HLQ1","FLD1","OUT1","SYM1","INJ1"]},
+    "pymini":     {"display":"PyMini",     "suffixes":[".pym"],                                  "capabilities":["HLQ1","FLD1","SYM1"]},
+    "python":     {"display":"Python",     "suffixes":[".py",".pyi"],                            "capabilities":["HLQ1","FLD1","OUT1","SYM1"]},
+    "rust":       {"display":"Rust",       "suffixes":[".rs"],                                   "capabilities":["HLQ1","FLD1","OUT1","SYM1"]},
+    "shell":      {"display":"Shell",      "suffixes":[".sh",".bash"],                           "capabilities":["HLQ1","FLD1","OUT1","SYM1"],"lsp":"shellscript"},
+    "sql":        {"display":"SQL",        "suffixes":[".sql"],                                  "capabilities":["HLQ1","FLD1"]},
+    "toml":       {"display":"TOML",       "suffixes":[".toml"],                                 "capabilities":["HLQ1","FLD1","OUT1"]},
+    "tsmini":     {"display":"TSMini",     "suffixes":[".tsm"],                                  "capabilities":["HLQ1","FLD1","OUT1","SYM1"]},
+    "typescript": {"display":"TypeScript", "suffixes":[".ts",".tsx",".js",".jsx"],              "capabilities":["HLQ1","FLD1","OUT1","SYM1"],
+                   "aliases":[{"id":"javascript","display":"JavaScript","lsp":"javascript","suffixes":[".js",".jsx"]}]},
+    "yaml":       {"display":"YAML",       "suffixes":[".yaml",".yml"],                          "capabilities":["HLQ1","FLD1","OUT1"]}
+  }
+}

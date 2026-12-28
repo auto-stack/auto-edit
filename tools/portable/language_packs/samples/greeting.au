@@ -1,0 +1,7 @@
+style title = "text-sm"
+
+widget Greeting {
+    view {
+        text "Welcome" { style: title }
+    }
+}

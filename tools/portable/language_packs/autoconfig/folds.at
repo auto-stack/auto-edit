@@ -1,0 +1,5 @@
+folds(version: 1) {
+    rule(of: "cfg-json-document", kind: "region", min-lines: 2)
+    rule(of: "cfg-object-block", kind: "region", min-lines: 2)
+    rule(of: "cfg-node-body", kind: "region", min-lines: 2)
+}

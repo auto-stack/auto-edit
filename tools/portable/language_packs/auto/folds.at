@@ -1,0 +1,6 @@
+folds(version: 1) {
+    rule(of: "block", kind: "region", min-lines: 2)
+    rule(of: "type-item", kind: "region", min-lines: 2)
+    rule(of: "enum-item", kind: "region", min-lines: 2)
+    rule(of: "spec-item", kind: "region", min-lines: 2)
+}
