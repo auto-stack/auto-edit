@@ -5,8 +5,8 @@ feature_name: AutoEdit 默认使用 APE 与 AutoParser，按需启用外部 LSP
 author: [Codex]
 created_at: 2026-12-28
 updated_at: 2026-12-28
-plan_revision: 1
-current_step: 8
+plan_revision: 2
+current_step: 7
 total_steps: 12
 supersedes_spec_components:
   - docs/specs/modules/editor-store.md
@@ -38,6 +38,8 @@ affects:
 
 用户解压发行包，断网、未配置插件目录、未安装语言服务器，打开支持的源码就能看到 AutoParser 着色。编辑、滚动、折叠和跳转使用当前文档版本。只有用户为当前工作区和语言启用外部服务后，编辑器才可以启动 LSP。最终验收从发行包启动真实 AutoEdit 窗口，核对实际显示、跳转结果和子进程。
 
+**2026-12-28 · Windows 交接。** 当前为 `executing`，已完成 T-01～T-07，继续 T-08～T-10。§8.1 是取代码和复验的入口，§6 是本轮用户确认的计时口径。共享计划与路线图在 AutoEdit 的 `main`，实现和验证报告在三个工作分支。全部工作验收通过后再独立复审及合入。
+
 ## 1. 目标
 
 | 交付项 | 用户可观察的结果 | 任务 |
@@ -65,7 +67,7 @@ AutoLang、AutoUI 原生 Iced CodeEditor、ACE/AV 与 A2R（`av` / `rs`，`merge
 
 ## 4. 需求分析与背景调查
 
-- 用户要求在 AutoEdit 立项，将 §1 四项改造落地，默认 APE + AutoParser、外部 LSP 按需、实窗端到端验证。本次建案只记录执行契约。实施范围为 AutoEdit 及上述功能必要的上游改动和本地候选包验证，不含正式发版、生产市场发布、改变其他宿主默认行为或重写编译器。
+- 用户要求在 AutoEdit 立项，将 §1 四项改造落地，默认 APE + AutoParser、外部 LSP 按需、实窗端到端验证。实施范围为 AutoEdit 及上述功能必要的上游改动和本地候选包验证，不含正式发版、生产市场发布、改变其他宿主默认行为或重写编译器。
 - 依据 [设计 003 §2.1、§2.2、§5](../designs/003-ape-lightweight-ide-extensions.md)、[路线图 M7/M8](../strategy/004-m5-m9-roadmap.md)、[AutoParser 设计 07 §2～4](../../../auto-parser/docs/design/07-ape-editor-cst-and-lightweight-language-intelligence.md)、[APE 宿主规范](../../../auto-lang/docs/specs/ace-migration/ape-host.md) 和 [038 交付报告](../reports/038-m7-command-palette-quick-open-report.md)。路线图中 039～044 是讨论编号，本案给“当前文件符号与导航历史”提供符号来源，完整前进后退历史仍独立。029 保持暂停。
 - 调查快照为 `auto-edit main@28befde`、`auto-ui master@6381012d`、`auto-parser main@d167ed8`、`auto-lang master@ce14f1e7b9`，本地发行参照 `auto-pacs@05344ff` 的 AutoEdit v0.5.1 / `ed7b478`。实施时核对 037/038 所记依赖与实际可构建组合，特别检查 037 文档事件惰性读取。现场 AutoUI 检出为另一开发分支，不能用其二进制代签主线。
 - [EditorStore](../../specs/auto-edit/src/front/editor_store.at) 的 `SyncByteMeta` 用硬编码后缀和 `AUTO_APE_ROOT` 决定四种 APE 路由，手选语言早于大文件判断。JSON/Python 的旧 `plugin.at` 为 `treesitter_query`。手选菜单、[app.at](../../specs/auto-edit/src/front/app.at) 的 `code_editor`、`RefreshOutline` 与会话恢复均须一起核对。[已交付契约](../specs/modules/editor-store.md)见“本地语言高亮包”“大文件模式”。
@@ -124,7 +126,12 @@ AutoLang、AutoUI 原生 Iced CodeEditor、ACE/AV 与 A2R（`av` / `rs`，`merge
 
 ## 6. 测试设计
 
-以下验收均待执行。T-01 先在改造前保存失败样例，在候选提交上用同一输入重放。T-09 新建 `specs/auto-edit/tests/ape_language_packs_e2e.py` 及 `fixtures/ape_languages/`，复用 `m5_document_safety.py::AppWindow`、`desktop_mcp.py` 与 038 键盘驱动。先确认窗口、程序路径和可见编辑区，再以实际打开、菜单、键盘、鼠标操作触发功能。MCP 读状态用于交叉核对，禁止用直发刷新消息或手填 `lang` 代替用户操作。
+按 §7 的未关闭项继续。T-01 已保存改造前的失败样例，在候选提交上用同一输入重放。T-09 使用 `specs/auto-edit/tests/ape_language_packs_e2e.py` 及 `fixtures/ape_languages/`，复用 `m5_document_safety.py::AppWindow`、`desktop_mcp.py` 与 038 键盘驱动。先确认窗口、程序路径和可见编辑区，再以实际打开、菜单、键盘、鼠标操作触发功能。MCP 读状态用于交叉核对，禁止用直发刷新消息或手填 `lang` 代替用户操作。
+
+**计时规则（r2，用户于 2026-12-28 确认）。** 单个功能用例仍须在 10.000 秒内完成，计入启动、准备、子进程、等待、断言和清理。允许保留 PLAN-037 全量负载的完整性能采样和批量编排总时长超过 10 秒，须分别报告耗时、每个功能用例结果及性能指标。不得截短采样、降低原指标、漏报慢样本，或把单项功能改称批量来放行。
+
+- 保留每轮至少 200 次有序输入、持续与突发输入、每方向至少 5 秒滚动，按 037 做校准、A/A 噪声评估、冷热分列及至少 5 对交替 A/B。性能样本总时长豁免不表示达到 037 的启动、RSS、帧延迟及滚动门槛。
+- 下表及旧报告保留 r1 的实测数、原退出码和超限标记。Windows 续作时先对齐脚本的汇总退出条件，分别验证慢功能项仍失败、单项均合格但批量总时长超限时可通过计时检查、原性能指标失败仍阻断。此前失败不得仅靠改表重标为绿。
 
 ### 6.1 实窗与失败对照
 
@@ -213,7 +220,7 @@ python -B "$T/ape_market_e2e.py" --fixtures "$ART/market" --binary "$BIN" --out 
 
 **work 进度（2026-12-28）。** 勾选表示相应实现与针对性用例已交付到实施分支，验收以 §7 为准。T-01 在本地验证 Linux 构建并确认缺少原生 Windows 环境，Windows 组合转 T-08/T-09 继续跟踪。T-08 的 Linux 产物和 T-09/T-10 的部分实测已有记录。实施组根目录为 `../.wt/edit-039/`，报告位于该组 `auto-edit/docs/reports/039-work-verification.md`，证据根目录为 `../plan-artifacts/edit-039/work/`。当前主线只记录计划。实施变更分别在 `auto-edit:codex/plan-039`、`auto-ui:codex/edit-039-auto-ui` 和 `auto-lang:codex/edit-039-auto-lang`，尚未合入。
 
-**Linux 最后一次复验。** 发行候选 `auto-edit-1.0.0-linux-aarch64-ca16694fd16e.zip`，解压程序 SHA-256 为 `98d7177726962917e81697c85518e73bd6e4559aa2b450aa22e7eab428b6833c`。程序编译 95.193 秒、打包 2.467 秒。下表以功能断言和 10 秒时限分别计数，未把整组运行超限标为通过。详细命令、各阶段提交、逐例时间和早期失败见实施报告及证据根目录的 `039-evidence.html`。
+**Linux 上轮复验（r1 原始计时）。** 发行候选 `auto-edit-1.0.0-linux-aarch64-ca16694fd16e.zip`，解压程序 SHA-256 为 `98d7177726962917e81697c85518e73bd6e4559aa2b450aa22e7eab428b6833c`。程序编译 95.193 秒、打包 2.467 秒。下表按当时的规则分列功能和 10 秒内的计数。完整性能采样及批量总时长按 §6 的 r2 规则复核。详细命令、各阶段提交、逐例时间和早期失败见实施报告及证据根目录的 `039-evidence.html`。
 
 | 观察项 | 断言满足 | 10 秒内 | 计时 |
 |---|---:|---:|---|
@@ -225,12 +232,45 @@ python -B "$T/ape_market_e2e.py" --fixtures "$ART/market" --binary "$BIN" --out 
 | 市场与会话恢复 | 1/1 | 0/1 | 18 个画面、三次启动，外层 33.563 秒 |
 | C 文件 200 键、滚动、保存、关页 | 1/1 | 0/1 | 29.656 秒，输入到宿主绘制 p95 为 21.158 ms |
 
+### 8.1 Windows 续作清单
+
+**取回同一组代码。** Windows x86_64 使用交互式桌面，在同级的 `D:\autostack\.wt\edit-039\` 下恢复工作树。各仓库先在主检出执行 `git fetch origin`。未建工作树时从表中远端分支创建同名跟踪分支，已存在时先核对路径、分支和本地修改，保留已有工作。只读依赖按表中提交以 detached HEAD 检出。不要把 Linux 候选、构建缓存、用户目录或临时签名密钥复制到 Windows。
+
+| 仓库 | 远端实现分支或只读提交 | 交接核验 |
+|---|---|---|
+| [auto-edit](https://github.com/auto-stack/auto-edit/tree/codex/plan-039) | `origin/codex/plan-039` | 基于含本计划的 main。应用树 `git rev-parse HEAD:specs/auto-edit` 应为 `ba39ea07549660960b1319fe5c70a8d8fb9d47ca`，构建树 `HEAD:tools/portable` 为 `349f247272134c0d86fb7b7dec93d2e12acf4435` |
+| [auto-ui](https://github.com/auto-stack/auto-ui/tree/codex/edit-039-auto-ui) | `origin/codex/edit-039-auto-ui` | `c4b63f06194cfaa2ec232b568c9a25d70b3eb3c1`，基线 `6381012d` |
+| [auto-lang](https://github.com/auto-stack/auto-lang/tree/codex/edit-039-auto-lang) | `origin/codex/edit-039-auto-lang` | `f545bfd2258027224484aff426a43343c09680b5`，基线 `e1ca7be3e8` |
+| auto-parser | `d167ed8917f17a4be2f564573f60f3f341b82021` | 语法、打包与 CLI |
+| auto-pacs | `05344ff4f0f6ac457a30b55d415155f1729747e3` | 候选归档 |
+| auto-web | `f5ea2536d59ec9147fb449eab28cabcbab81c5ae` | Web 依赖 |
+| auto-down | `ec81459e1beb996235032d3f077124276cb858ab` | 编辑器依赖 |
+| auto-man | `599270eb59ebb91496cabc829ef39daa451a41d1` | Auto 工具入口 |
+
+例如在已有 AutoEdit 主检出且尚无本地工作分支时，使用下列 PowerShell 命令。其他两仓将仓名与分支替换为表中对应值。
+
+```powershell
+git -C D:\autostack\auto-edit fetch origin
+git -C D:\autostack\auto-edit worktree add --track -b codex/plan-039 D:\autostack\.wt\edit-039\auto-edit origin/codex/plan-039
+git -C D:\autostack\.wt\edit-039\auto-edit rev-parse HEAD HEAD:specs/auto-edit HEAD:tools/portable
+```
+
+**继续顺序。** 先读实施分支上的[工作记录](https://github.com/auto-stack/auto-edit/blob/codex/plan-039/docs/reports/039-work-verification.md)、[性能](https://github.com/auto-stack/auto-edit/blob/codex/plan-039/docs/reports/039-performance.md)、[旧回归](https://github.com/auto-stack/auto-edit/blob/codex/plan-039/docs/reports/039-legacy-regression.md)及[导航与 LSP](https://github.com/auto-stack/auto-edit/blob/codex/plan-039/docs/reports/039-lsp-verification.md)。上轮哈希标识当时的输入。rebase 后按新基线重新构建和验证，不把上轮记录转记为新提交通过。
+
+1. **T-08，AC-06/07。** 先核对 Win32 测试用户的应用数据目录隔离和发布包路径。在 Windows 准备 Auto、AutoParser、AutoUI、APE、真实 auto-lsp 和 AutoPacs。按实施树 `tools/portable/README.md` 生成本地候选及 ZIP，干净解压后核对自检、清单和离线启动。受检 AV 合并版是 Linux 已跑路径，生成 Rust 路径此前编译报错，须单独解决，不能用 AV 代替。
+2. **T-09，AC-01～07。** `specs/auto-edit/tests/ape_windows_native.py` 仅为未接入的 Win32 辅助草稿，Linux 只解析过 Python 语法。先接入进程跟踪、前台截图、输入和回收，实际核验应用数据目录。将依赖 X11、strace 或 POSIX 权限的用例适配为等价实窗操作。跑 §6.1 的 Windows 四格、AV 合并 full 和候选 V-10，逐项记录 PID、路径、版本、像素与耗时。补 V-03 主题切换、竞争的旧 v1 包、保留 token 同时断开 APG 绘制的负对照，及 V-05/V-08 受影响分支。
+3. **T-10，AC-08。** 处理冷启动与首存热点，落实 §6 计时规则并完成 037 预校准和配对。复跑 M5 V-10b 退出保存、M6 缺失的输入与诊断探针、剪贴板和日常编辑、M7 命令面板回调传参及大目录指令预算、旧 APE 全套受影响用例和全文读取检查。改动共享代码后回测 Linux 对应场景。
+4. **T-11、T-12。** 仅在 AC-01～08 均有证据且通过时冻结三仓、复审，再按依赖顺序合入。当前无复审结论、未合并、未发布。
+
+**性能定位线索。** 交接前 Linux dev 冷启动诊断在约 53 秒按用户要求停止，暖启动未执行。日志报告 HIR 验证 7931 ms，lazy 启动编译 19132 ms，就绪 26.517 秒，首次保存的 ActSave 编译 8601 ms，进程采样约 1723 MiB。一次写入暂存与 CAS 临时项各为 5203933 B，合计超过 8388608 B 的批次上限。优先检查 lazy.rs 的 save_bundle 写入分批、应用解包临时路径与缓存键的关系，保留校验和冷启动对照。上述为诊断线索，性能问题尚未修复。日志在 Spark 本地 `plan-artifacts/edit-039/work/continue/perf/cold.log`，未上载。
+
 ## 9. 复审记录
 
 | 日期 | stage | 基线 | outcome | next | 范围 |
 |---|---|---|---|---|---|
 | 2026-12-28 | new | PLAN-039 r1，§4 所列提交和 §1～§8 | pass | work / T-01 | 完成立项与基线核对。仅预检旧版 Linux 实窗，新实现及其验收均待执行 |
 | 2026-12-28 | work | AutoEdit 93e1e1d，AutoUI c4b63f06，AutoLang 9667ce9fed | partial | work / T-08～T-10 | Linux 已运行签名包、实窗、真实外部服务与市场用例。缺原生 Windows、性能配对、完整负例和部分回归，未进入复审 |
+| 2026-12-28 | work | r2，三仓与只读提交见 §8.1 | Windows 交接 | T-08～T-10 | 用户确认完整性能采样和批量编排允许超 10 秒，单功能用例仍限 10 秒。本轮仅 dev 工具准备 58.982 秒、桌面准备 32.96 秒、冷启动诊断中止及 Win32 辅助脚本语法解析 0.001749 秒。无新实窗验收结论，未进入复审 |
 
 **旧版实窗对照。** Linux aarch64，AutoEdit v0.5.1，解压后可执行文件 SHA-256 `ff5a94ee922ac8de2b6d40084116bec6bbc8144f97321f883a0d1c8ef218676c`。隔离用户目录，Xvfb 下真实 Iced 窗口 1280×800，未设置 `AUTO_APE_ROOT` 或 `AUTO_APE_HOST`。用 `AUTO_BENCH=1` 和 `AUTO_OPEN_PATH` 打开含 `def add_one` 的 `sample.py`，根状态 `store.active_key=tab-3`、`store.lang_active=auto`、`0 plugins (0 panels)`。截图中关键字、注释和字符串同色。点击第 2 行输入 `x` 后可见正文改变，但星号出现在 `main.at`，Ctrl+Z 后字符消失，磁盘内容未变。单独去掉启动参数点击文件树时只看到行聚焦，根状态路径未改变。V-02/V-05 须核对实际路径和文档归属。旧制品未提供 `autoui_ape_state`，不能据此判定新实现来源。临时记录在 `plan-artifacts/edit-039/v051-probe.1CNPVE/{edit,focus}/`，不计入候选验收。
 
