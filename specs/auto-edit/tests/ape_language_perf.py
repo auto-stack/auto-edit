@@ -287,7 +287,9 @@ class WindowProbe:
         # Distinguish the released document from the lifetime of its view key.
         self.info["body_released"] = self.info["editor_released"] or (
             retained.get("document", {}).get("bytes") == 0 and paint.get("revision") == 0
-            and paint.get("token_count") == 0 and not paint.get("plugin_id"))
+            and paint.get("token_count") == 0)
+        self.info["parser_released"] = self.info["editor_released"] or (
+            paint.get("source") == "plain" and not paint.get("plugin_id"))
         self.info["reclaim_s"] = clock() - start
         self.info["closed_rss_mib"] = psutil.Process(self.proc.pid).memory_info().rss / 1048576
 
@@ -342,6 +344,7 @@ def main():
             check(not LSP.search(" ".join(child.get("argv", []))), "unexpected LSP")
         if expected:
             check(report["body_released"], "closed document remains accessible")
+            check(report["parser_released"], "closed editor still has an active or pending parser")
         report["ok"] = True
     except Exception as exc:
         report["error"] = f"{type(exc).__name__}: {exc}"
@@ -352,7 +355,7 @@ def main():
     write_report(out, report)
     print(json.dumps({k: v for k, v in report.items() if k in (
         "case", "ready_s", "input", "peak_rss_mib", "peak_private_mib", "reclaim_s",
-        "body_released", "editor_released", "process_exited",
+        "body_released", "editor_released", "parser_released", "process_exited",
         "seconds", "over_budget", "ok", "error")}))
     raise SystemExit(0 if report["ok"] and not report["over_budget"] else 1)
 
