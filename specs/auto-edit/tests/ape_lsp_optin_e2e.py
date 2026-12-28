@@ -536,6 +536,16 @@ class TestWindow:
                         and "workspace%20A" in s["lsp_nav_uri"] and not s["lsp_pending"], 3)
             self.paint("reused")
         self.shutdown(pid)
+        if case == "real":
+            check_navigation_revisions(self.report["paint"])
+
+
+def check_navigation_revisions(paint):
+    # Only the single space typed before saving may change the buffer.
+    edited = paint["startup"]["revision"] + 1
+    for name in ("edited", "saved", "definition", "ready", "reused", "disabled"):
+        actual = paint[name]["revision"]
+        check(actual == edited, f"{name}: document revision {actual}, expected {edited}")
 
 
 def main():
