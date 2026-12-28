@@ -12,7 +12,7 @@
 // 直调；运行期 --server {vm,rust} 切 split（vm=AutoVM HTTP / rust=a2r
 // axum；api:"rust" 会杀 merged，故永不写）。
 name: "auto-edit"
-version: "1.0.0"
+version: "0.5.2"
 description: "auto-edit — AutoLang 文本编辑器（Plan 413/414/418，原 041-code-editor；PLAN-003 front/back 拆分 + 双轨）"
 scene: "ui"
 render: ["vm","vue"]
@@ -29,4 +29,14 @@ dep stylekit {
 // PLAN-070 T-01：共享 filetree bp 依赖（tree_util 支撑件跨包直用；L1 零副本）。
 dep bps {
     path: "../../../auto-lang/packages/blueprints"
+}
+
+pacs {
+    id: "auto-edit"
+    title: "AutoEdit"
+    title_zh: "AutoEdit 编辑器"
+    repository: "https://github.com/auto-stack/auto-edit"
+    delivery: "user-zip"
+    release_notes: "AutoEdit 0.5.2 原生桌面版，包含命令面板、快速打开、符号导航、多光标和双栏编辑。使用进程内文件服务，无需浏览器。"
+    keywords: ["editor", "text", "code", "编辑器"]
 }
