@@ -22,7 +22,7 @@
 | 2 · 已交付 | [037 性能](../plans/archived/037-m6-editing-performance.md) · 已归档，11/11 项完成 | 已合入（`auto-ui` `6b3cde565`、`auto-edit` `7e6ffbb`，`auto-lang` 无变更）；1 MiB 逐键复制 `2,097,177→175 B`（11,984×↓）、全文读取 `2→0`、`p95` 5/5 改善（`-32.62ms`），V-11 持续输入落盘与强杀恢复通过，15 套桌面回归全过。详见[交付报告](../reports/037-m6-editing-performance-report.md)与[复审报告](../reviews/037-m6-editing-performance-review.md) |
 | 3 · 已交付 | [038 命令面板与快速打开](../plans/archived/038-m7-command-palette-quick-open.md) · 已归档，10/10 项完成 | 三仓已合入（`auto-lang` `f6a74c21a8`、`auto-ui` `2896d12f4`、`auto-edit` `fe76f25`）；四格 M7 矩阵各 5/5、`av/merged full` 8/8、M5/M6 回归与 `check_full_read` 全绿。详见[交付报告](../reports/038-m7-command-palette-quick-open-report.md)与[复审报告](../reviews/038-m7-command-palette-quick-open-review.md) |
 | 并行 | M6 五日试用 · 待开始 | 基于 036 主线交付即可开始记录（含 V-12 物理微软拼音候选窗与高 DPI 人工核对），037 合入后复测受影响场景。035～037 验收与试用均通过才结束 M6 |
-| 4 · 已立项 | [PLAN-039 默认 APE 与 AutoParser、按需 LSP](../plans/039-ape-autoparser-default.md) · executing | 统一语言发现、实际高亮、语言智能与语言包发行。以干净发行包和原生实窗验收，尚未交付 |
+| 4 · 实施中 | [PLAN-039 默认 APE 与 AutoParser、按需 LSP](../plans/039-ape-autoparser-default.md) · executing | 统一语言发现、实际高亮、语言智能与语言包发行。Linux 候选已做实窗验证，Windows、性能和部分回归待补，尚未合入 |
 | 5 · 后续 | M7 候选 039～044 → M8 → M9 | 候选 039（当前文件符号与导航历史）可复用 PLAN-039 的符号结果，正式立项时另编号。041 可提前验证共享文档风险 |
 
 **暂停**　[029 版本化审阅](../plans/029-l1-versioned-review.md) 保留 T-01（1/7）。其生命周期字段仍为 `executing`，以人工暂停记录为准。实现、准备和上游立项都不排期，迁移完成或进入 M9 均不自动恢复。

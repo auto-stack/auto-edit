@@ -6,7 +6,7 @@ author: [Codex]
 created_at: 2026-12-28
 updated_at: 2026-12-28
 plan_revision: 1
-current_step: 0
+current_step: 8
 total_steps: 12
 supersedes_spec_components:
   - docs/specs/modules/editor-store.md
@@ -28,6 +28,7 @@ affects:
   - ../auto-ui/crates/auto-ui-runtime
   - ../auto-parser
   - ../auto-lang/crates/auto-ape
+  - ../auto-lang/crates/auto-text-core
   - ../auto-pacs/scripts
 ---
 
@@ -162,28 +163,34 @@ python -B -c 'from pathlib import Path; from tools.bench.bench import check_full
 python -B specs/auto-edit/tests/m7_command_palette.py --render av --topology merged --suite core
 ```
 
-拟新增的命令如下。T-02、T-09 分别交付并核对实际参数。签名使用隔离的测试发布者和测试密钥路径，`BIN` 指向从本次制品新解压的原生程序，`LSP` 是真实服务器。每次启动使用独立目录。
+实施树已交付下列入口。发行矩阵、符号、文档保护、外部服务、市场及性能分别运行。签名使用隔离的测试发布者和测试密钥路径，`BIN` 指向从本次制品新解压的原生程序，`LSP` 是真实服务器。每次启动使用独立目录。
 
 ```sh
 python -B tools/portable/build_language_packs.py --parser "$PARSER" --out "$ART/base" --publisher "$PUBLISHER" --sign-key "$KEY_FILE"
-python -B specs/auto-edit/tests/ape_language_packs_e2e.py --render av --topology merged --suite full --lsp "$LSP" --artifacts "$ART/full"
-python -B specs/auto-edit/tests/ape_language_packs_e2e.py --suite release --binary "$BIN" --lsp "$LSP" --artifacts "$ART/release"
+T=specs/auto-edit/tests
+python -B "$T/ape_language_packs_e2e.py" --auto "$AUTO" --render av --topology merged --suite full --artifacts "$ART/full"
+python -B "$T/ape_language_packs_e2e.py" --suite release --binary "$BIN" --manifest "$ART/base/manifest.json" --artifacts "$ART/release"
+python -B "$T/ape_local_symbols_e2e.py" --binary "$BIN" --manifest "$ART/base/manifest.json" --artifacts "$ART/symbols"
+python -B "$T/ape_document_guards_e2e.py" --binary "$BIN" --case auto --artifacts "$ART/auto"
+python -B "$T/ape_language_perf.py" --binary "$BIN" --case python --artifacts "$ART/perf-python"
+python -B "$T/ape_market_e2e.py" --prepare "$ART/market" --ape "$APE" --parser "$PARSER" --grammars ../auto-parser/grammars
+python -B "$T/ape_market_e2e.py" --fixtures "$ART/market" --binary "$BIN" --out "$ART/market-run"
 ```
 
-四格将 full 替换为 core 并逐格更换参数与目录。按 [038 回归清单](../reports/038-m7-command-palette-quick-open-report.md) 复跑 M5、M6、M7 和受影响的旧 APE 高亮、侧载、折叠与 LSP 用例。按 [037 测量入口](../../tools/bench/README.md) 校准、冻结基线、配对比较和复验。新指标同时列出绝对值与相对基线，明确区分绘制结束与窗口可见时间。
+外部服务使用实施树 `docs/reports/039-lsp-verification.md` 记录的 `ape_lsp_optin_e2e.py` 命令。四格将 full 替换为 core 并逐格更换参数与目录。按 [038 回归清单](../reports/038-m7-command-palette-quick-open-report.md) 复跑 M5、M6、M7 和受影响的旧 APE 高亮、侧载、折叠与 LSP 用例。按 [037 测量入口](../../tools/bench/README.md) 校准、冻结基线、配对比较和复验。新指标同时列出绝对值与相对基线，明确区分绘制结束与窗口可见时间。
 
 ## 7. 验收标准
 
 | ID | owner_stage | 关闭条件与证据 | 状态 |
 |---|---|---|---|
-| AC-01 | work | V-01、V-02、V-04 的 20 套语法和 Auto 配置覆盖无缺失，自动发现、选择和恢复一致 | 待执行 |
-| AC-02 | work | V-03、V-04 的屏幕颜色、语法范围、增量结果一致，绘制断开对照能使测试变红 | 待执行 |
-| AC-03 | work | V-05、V-08 的边界、过期结果、撤销、回收与文档保护全部通过 | 待执行 |
-| AC-04 | work | V-06、V-07 的本地符号与真实落点正确，默认无外部服务 | 待执行 |
-| AC-05 | work | V-07、V-08 有真实 LSP 开关正例、故障对照、进程回收和本地恢复证据 | 待执行 |
-| AC-06 | work | V-01、V-03、V-09 的签名安装、升级、回滚、停用、卸载与重启状态一致 | 待执行 |
-| AC-07 | work | V-10 两端干净解压实窗和 Windows 四格均通过，按清单逐项列出结果 | 待执行 |
-| AC-08 | work | V-10 性能、§6.2 回归和全文读取检查通过，SD-01～SD-05 与实测一致 | 待执行 |
+| AC-01 | work | V-01、V-02、V-04 的 20 套语法和 Auto 配置覆盖无缺失，自动发现、选择和恢复一致 | Linux 23 包、43 路径已测，待 Windows |
+| AC-02 | work | V-03、V-04 的屏幕颜色、语法范围、增量结果一致，绘制断开对照能使测试变红 | 实窗颜色和负对照已测，待完整 V-03 |
+| AC-03 | work | V-05、V-08 的边界、过期结果、撤销、回收与文档保护全部通过 | Linux 边界和关页只读重试已测，退出保存待复验 |
+| AC-04 | work | V-06、V-07 的本地符号与真实落点正确，默认无外部服务 | Linux 15 包与跨文件 4 场景功能符合，冷启动超时 |
+| AC-05 | work | V-07、V-08 有真实 LSP 开关正例、故障对照、进程回收和本地恢复证据 | Linux 主链与故障有证据，超时未清 |
+| AC-06 | work | V-01、V-03、V-09 的签名安装、升级、回滚、停用、卸载与重启状态一致 | Linux 签名市场已测，待补全覆盖 |
+| AC-07 | work | V-10 两端干净解压实窗和 Windows 四格均通过，按清单逐项列出结果 | 缺 Windows 发行及四格 |
+| AC-08 | work | V-10 性能、§6.2 回归和全文读取检查通过，SD-01～SD-05 与实测一致 | 性能和旧回归未过 |
 | AC-09 | review | 独立复核冻结提交与 AC-01～AC-08，复演画面对照、真实 LSP 和市场失败恢复，阻塞项清零 | 待复审 |
 | AC-10 | merge | 按依赖顺序合入后核对最终产物和关键实窗，报告、规范、归档、路线图与实际计数一致 | 待合入 |
 
@@ -191,24 +198,39 @@ python -B specs/auto-edit/tests/ape_language_packs_e2e.py --suite release --bina
 
 单一写者维护本 Plan。进入 work 后登记以下任务及依赖，有原生任务跟踪器时同步状态。每项记录实际提交、命令、分母、结果和证据后再勾选。T-02～T-08 各自交付对应夹具、自动化断言及针对性验证，T-09 在最终候选上联跑。
 
-- [ ] T-01 · work · 无依赖。核对 §4 工作树和所有工具版本，复现旧路由、绘制断开与已授权默认拉起风险。验证 Auto profile、端到端包尺寸与两端构建，冻结语言清单、V-01～V-10 输入和 037 基线，记录首个可区分失败样例（AC-01、AC-02、AC-05、AC-08）。
-- [ ] T-02 · work · 依赖 T-01。新增 `tools/portable/build_language_packs.py`、Auto 查询和独立期望清单，复用 AutoParser 打包并核对实包能力、可复现性、验签与拒收（V-01、V-04，AC-01、AC-06）。
-- [ ] T-03 · work · 依赖 T-02。在 AutoUI `core/ape.rs::host` 和 APE 目录接口接入 AutoEdit 专用基线、用户层及代次失效，保留测试隔离和其他宿主行为（V-01、V-02、V-09，AC-01、AC-06）。
-- [ ] T-04 · work · 依赖 T-03。更新 `editor_store.at::SyncByteMeta/SetManualLang`、`app.at`、`status_bar.at`、`pac.at` 文件关联及实际宿主桥接，统一路径、手选和会话恢复（V-02、V-05，AC-01、AC-03）。
-- [ ] T-05 · work · 依赖 T-04。在 AutoUI `core/{ape,ape_parser,render}.rs` 接通增量视口至字形绘制并同步折叠、注入和诊断，落实上限、失效与回收（V-03～V-05，AC-02、AC-03）。
-- [ ] T-06 · work · 依赖 T-04。修正 `RefreshOutline/LspRefreshSymbols/LspNavigate` 与实际工作区传递，接通本地树状符号和导航，补坐标、过期和跨工程测试（V-06，AC-04）。
-- [ ] T-07 · work · 依赖 T-06。接入服务开关，在 `ensure_editor_lsp_session` 及全部消费入口统一授权，在 UI 线程外实现可取消的有界请求，验证回收、能力降级与真实服务器（V-07、V-08，AC-04、AC-05）。
+- [x] T-01 · work · 无依赖。核对 §4 工作树和所有工具版本，复现旧路由、绘制断开与已授权默认拉起风险。验证 Auto profile、端到端包尺寸与两端构建，冻结语言清单、V-01～V-10 输入和 037 基线，记录首个可区分失败样例（AC-01、AC-02、AC-05、AC-08）。
+- [x] T-02 · work · 依赖 T-01。新增 `tools/portable/build_language_packs.py`、Auto 查询和独立期望清单，复用 AutoParser 打包并核对实包能力、可复现性、验签与拒收（V-01、V-04，AC-01、AC-06）。
+- [x] T-03 · work · 依赖 T-02。在 AutoUI `core/ape.rs::host` 和 APE 目录接口接入 AutoEdit 专用基线、用户层及代次失效，保留测试隔离和其他宿主行为（V-01、V-02、V-09，AC-01、AC-06）。
+- [x] T-04 · work · 依赖 T-03。更新 `editor_store.at::SyncByteMeta/SetManualLang`、`app.at`、`status_bar.at`、`pac.at` 文件关联及实际宿主桥接，统一路径、手选和会话恢复（V-02、V-05，AC-01、AC-03）。
+- [x] T-05 · work · 依赖 T-04。在 AutoUI `core/{ape,ape_parser,render}.rs` 接通增量视口至字形绘制并同步折叠、注入和诊断，落实上限、失效与回收（V-03～V-05，AC-02、AC-03）。
+- [x] T-06 · work · 依赖 T-04。修正 `RefreshOutline/LspRefreshSymbols/LspNavigate` 与实际工作区传递，接通本地树状符号和导航，补坐标、过期和跨工程测试（V-06，AC-04）。
+- [x] T-07 · work · 依赖 T-06。接入服务开关，在 `ensure_editor_lsp_session` 及全部消费入口统一授权，在 UI 线程外实现可取消的有界请求，验证回收、能力降级与真实服务器（V-07、V-08，AC-04、AC-05）。
 - [ ] T-08 · work · 依赖 T-02、T-03。接通 PLUGINS 市场和 `tools/portable/build_portable.py`、AutoPacs 候选打包路径，断网从干净目录验证两端实际制品（V-01、V-09、V-10，AC-06、AC-07）。
 - [ ] T-09 · work · 依赖 T-05～T-08。完成 §6.2 新实窗脚本与夹具，冻结候选程序后跑 §6.1 全矩阵，重放负例，逐语言核对截图与进程证据（AC-01～AC-07）。
 - [ ] T-10 · work · 依赖 T-09。跑 M5～M7、APE、全文读取和性能回归，按 SD-01～SD-05 更新规范和使用说明，记录偏差与复跑结果。全部 work 验收通过才转 `execution_done`（AC-08）。
 - [ ] T-11 · review · 依赖 T-10。在同一组冻结工作树独立复审，复验 §7 关键断言，写 `docs/reviews/039-ape-autoparser-default-review.md`，缺口退回对应任务（AC-09）。
 - [ ] T-12 · merge · 依赖 T-11。核对合入后的依赖与候选产物，复跑受影响项，写 `docs/reports/039-ape-autoparser-default-report.md`，回填设计和路线图、归档及核对清理范围（AC-10）。
 
+**work 进度（2026-12-28）。** 勾选表示相应实现与针对性用例已交付到实施分支，验收以 §7 为准。T-01 在本地验证 Linux 构建并确认缺少原生 Windows 环境，Windows 组合转 T-08/T-09 继续跟踪。T-08 的 Linux 产物和 T-09/T-10 的部分实测已有记录。实施组根目录为 `../.wt/edit-039/`，报告位于该组 `auto-edit/docs/reports/039-work-verification.md`，证据根目录为 `../plan-artifacts/edit-039/work/`。当前主线只记录计划。实施变更分别在 `auto-edit:codex/plan-039`、`auto-ui:codex/edit-039-auto-ui` 和 `auto-lang:codex/edit-039-auto-lang`，尚未合入。
+
+**Linux 最后一次复验。** 发行候选 `auto-edit-1.0.0-linux-aarch64-ca16694fd16e.zip`，解压程序 SHA-256 为 `98d7177726962917e81697c85518e73bd6e4559aa2b450aa22e7eab428b6833c`。程序编译 95.193 秒、打包 2.467 秒。下表以功能断言和 10 秒时限分别计数，未把整组运行超限标为通过。详细命令、各阶段提交、逐例时间和早期失败见实施报告及证据根目录的 `039-evidence.html`。
+
+| 观察项 | 断言满足 | 10 秒内 | 计时 |
+|---|---:|---:|---|
+| 语言路由和实际画面 | 43/43 | 39/43 | 四窗并发 38.031 秒 |
+| SYM1 本地符号 | 15/15 | 14/15 | 单窗 46.761 秒 |
+| 跨文件导航 | 4/4 | 3/4 | 5.901～29.090 秒 |
+| 诊断、注入、手选与大小边界 | 10/10 | 0/10 | 两窗并发 65.598 秒 |
+| 真实 LSP、重启、工程隔离、故障 | 11/11 | 10/11 | 真实主链 10.894 秒、重启 4.197 秒，其余 9 项合计 50.851 秒 |
+| 市场与会话恢复 | 1/1 | 0/1 | 18 个画面、三次启动，外层 33.563 秒 |
+| C 文件 200 键、滚动、保存、关页 | 1/1 | 0/1 | 29.656 秒，输入到宿主绘制 p95 为 21.158 ms |
+
 ## 9. 复审记录
 
 | 日期 | stage | 基线 | outcome | next | 范围 |
 |---|---|---|---|---|---|
 | 2026-12-28 | new | PLAN-039 r1，§4 所列提交和 §1～§8 | pass | work / T-01 | 完成立项与基线核对。仅预检旧版 Linux 实窗，新实现及其验收均待执行 |
+| 2026-12-28 | work | AutoEdit 93e1e1d，AutoUI c4b63f06，AutoLang 9667ce9fed | partial | work / T-08～T-10 | Linux 已运行签名包、实窗、真实外部服务与市场用例。缺原生 Windows、性能配对、完整负例和部分回归，未进入复审 |
 
 **旧版实窗对照。** Linux aarch64，AutoEdit v0.5.1，解压后可执行文件 SHA-256 `ff5a94ee922ac8de2b6d40084116bec6bbc8144f97321f883a0d1c8ef218676c`。隔离用户目录，Xvfb 下真实 Iced 窗口 1280×800，未设置 `AUTO_APE_ROOT` 或 `AUTO_APE_HOST`。用 `AUTO_BENCH=1` 和 `AUTO_OPEN_PATH` 打开含 `def add_one` 的 `sample.py`，根状态 `store.active_key=tab-3`、`store.lang_active=auto`、`0 plugins (0 panels)`。截图中关键字、注释和字符串同色。点击第 2 行输入 `x` 后可见正文改变，但星号出现在 `main.at`，Ctrl+Z 后字符消失，磁盘内容未变。单独去掉启动参数点击文件树时只看到行聚焦，根状态路径未改变。V-02/V-05 须核对实际路径和文档归属。旧制品未提供 `autoui_ape_state`，不能据此判定新实现来源。临时记录在 `plan-artifacts/edit-039/v051-probe.1CNPVE/{edit,focus}/`，不计入候选验收。
 
@@ -216,4 +238,4 @@ python -B specs/auto-edit/tests/ape_language_packs_e2e.py --suite release --bina
 
 ## 10. 待澄清事项
 
-无待用户裁决的产品问题。T-01 由实施者核实 Auto profile 分派、实际包大小和两端构建组合，给出能生成并加载正确样本的证据后再推进相应实现。缺少 Windows 或 Linux 实窗环境时记录待补平台，保留其他可执行任务，不将跳过项记为完成。
+无待用户裁决的产品问题。未关闭的执行项见 §7～§9。Linux 采用独立的受检 AV 合并构建，原生成 Rust 入口保留用于排查。Windows x86_64 的原生制品及四格、完整 037 配对基准和失败回归须在切换到 `execution_done` 前补齐。测试签名只用于本地候选。
