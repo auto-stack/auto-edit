@@ -3,6 +3,14 @@
 > 来源：PLAN-032 交付（`specs/auto-edit/plugins/auto-lang-dev/` + `editor_store.at` / `app.at` 接线）+
 > `ape_auto_lang_dev_e2e.py`（18/18 PASS）+ `ape_editor_tab_e2e.py`（10/10 PASS）+ `ape_diff_e2e.py`（14/14 PASS）。
 
+## 外部服务的启用边界（PLAN-039）
+
+打开、编辑、保存和本地符号请求均不为用户打开外部服务。默认优先使用工作区符号索引，缺少 SYM1 时按包能力回退到 APG 大纲或语法提供者。符号树保留父子层级。目标限制在当前文档或其工作区，UI 跳转使用从响应位置转换出的行和列。
+
+需要外部能力时，先安装并授权受信任的 language.lsp/v1 包及其服务器。在「语言服务」面板按「启用 LSP」，首次受支持的请求才启动进程。状态按工作区和语言隔离，并校验提供者代次。关闭、撤权或服务故障会回收进程，新会话默认关闭。格式化需要服务器能力并校验文档修订和只读状态。无可用外部服务时仍可使用本地符号与语法高亮。
+
+下文为历史开发包接口。含 process.task 的完整开发包需由受信任的 APE 管理工具安装。语言包市场只接收限定的语言资源与语言服务，不向语法包授予执行能力。
+
 ## 1. 第一方插件 `autoedit.auto-lang-dev`
 
 位于 `specs/auto-edit/plugins/auto-lang-dev/`（`ape.plugin/v2`，`host: "autoedit"`）：

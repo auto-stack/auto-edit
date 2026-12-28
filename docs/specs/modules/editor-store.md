@@ -382,16 +382,18 @@ loaded=false/src 恒空，仅激活 tab 首轮装载、其余 TabActivate 懒装
 **检测器口径**：白名单五件封闭集**零变更**（护栏=前置门，不动读出
 位；探测链走 back file_size，零 `code_editor_text` 新面）。
 
-## 本地语言高亮包（TOML、JSON 与 Python）
+## 默认语言选择（PLAN-039）
 
-Windows 原生窗口设置 `AUTO_APE_ROOT` 后，已完成加载、文件名后缀为 `.toml`、`.json` 或 `.py` 的普通标签页走 `editor.syntax/v1`（未设置 `AUTO_APE_ROOT` 时维持默认 `ts-off/ts-on`）。后缀比较忽略 ASCII 大小写。大文件的 plain 判定优先，初始未加载帧也无需读取插件载荷。其他后缀沿用原编辑器语言提示。
+`SyncByteMeta` 先处理插件标签、装载状态和大文件保护。可编辑文档与普通只读文档就绪后，调用宿主 `resolve`。手选（包括纯文本）优先，其次是专用文件名和最长后缀，扩展名忽略 ASCII 大小写。多提供者冲突时退回纯文本并显示原因。普通 .at、AutoUI 和 pac.at 的具体边界见[语言包](ape-language-packs.md)。
 
-JSON 与 Python 本地包使用 `treesitter_query` 载荷绑定宿主内置 `json`（ABI 14）与 `python`（ABI 15）parser；未安装匹配包或离线缺包时保持基础显示与可编辑撤销。在同一目录通过宿主准入入口（`auto-ui-tool ape` / `auto-ape`）更新、回滚或卸载后，当前标注文档会重着色或回落到基础文本，编辑缓冲、选区和撤销由编辑器保有。安装及管理步骤见 [TOML 本地包](../../../specs/auto-edit/plugins/toml/README.md)、[JSON 本地包](../../../specs/auto-edit/plugins/json/README.md) 与 [Python 本地包](../../../specs/auto-edit/plugins/python/README.md)。RQHost 渲染拓扑与原生 DLL 分发仍由[供⑭](../../upstream/2026-09-m4-perf-unblock-supply.md)产品排程门控。
+会话文件只保存每个标签的 `manual_lang`。空值表示自动。切页、恢复、另存和目录版本变化时重新解析。不得把 `ape:.py` 一类渲染标签或插件代次写回会话。`lang_plugin_id`、`lang_generation` 标识选择结果。`lang_source` 和 `ape_syn2_token_count` 取自当前绘制层，解析过程中可处于 `pending`。文件名不识别时保持纯文本。
+
+默认宿主使用独立的 autoedit 目录。设置 `AUTO_APE_ROOT` 时只读写指定隔离宿主的包，禁止从内置基线补装。历史 `editor.syntax/v1`、`editor.outline/v1` 仍可在匹配时使用。以下早期计划描述相应兼容接口。
 
 ## 只读大纲扩展点（`editor.outline/v1`, PLAN-1198 SD-02）
 
 - **后缀路由与原生查询**：设置 `AUTO_APE_ROOT`（并可选 `AUTO_APE_HOST=autoedit`）后，已加载 `.md` 标签页的 `lang_active` 路由至 `"ape:.md"`。`editor_store.at` 新增状态 `outline_json str = "[]"` 与 `outline_jump_line int = 0`：
-  - `RefreshOutline`（经 `app.at` `.ActRefreshOutline` 转发）调用 `code_editor_ape_outline(.tabs[.tab].key)` 更新 `outline_json`。
+  - `RefreshOutline`（经 `app.at` `.ActRefreshOutline` 转发）委托 `LspRefreshSymbols`，从同一份响应更新 `outline_json` 与可点击行，保留来源和层级。
   - `OutlineJump`（经 `app.at` `.ActOutlineJump` 转发）读取 `outline_jump_line` 并调用 `code_editor_set_cursor(.tabs[.tab].key, line, 0)` 跳转光标，同步更新 `.line` / `.col` 与当前 tab 持久化游标，不修改文档正文或撤销栈。
 - **本地 Markdown 大纲包**：示例包位于 `specs/auto-edit/plugins/outline/{plugin.at,outline.json,README.md}`（`point: "editor.outline/v1"`, `suffix: ".md"`, `payload: "resource"`），同包可直接安装到 `autoedit` 与 `autodown` 两宿主。
 

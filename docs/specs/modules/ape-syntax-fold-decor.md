@@ -4,6 +4,12 @@
 > `ape_syntax_fold_decor_e2e.py`（11/11 PASS）+ `ape_auto_lang_dev_e2e.py`（18/18 PASS）+
 > `ape_editor_tab_e2e.py`（10/10 PASS）+ `ape_diff_e2e.py`（14/14 PASS）。
 
+## AutoEdit 的绘制优先级（PLAN-039）
+
+对不超过 512 KiB 的普通文档，绘制线程提交 Rope 快照，后台线程按文档、修订号和目录代次复用 AutoParser 会话。结果通过修订号、视口、语言和代次校验后，投影到原生文本字形、错误标记和折叠区域。失效或已关闭的文档不接受旧回复。围栏和 HTML 内嵌语言使用 INJ1，子语法来自有效用户包或只读内置资源。
+
+超过 512 KiB 时先检查长度，再按可用能力处理有界 syntax/v2 视口。分页、至少 50 MiB 和手选纯文本旁路该解析链。MCP 的 `autoui_editor_state.paint` 是已应用结果的只读投影。检验颜色还须对同一帧可见文本截图采样，单看 token 数不足以判定绘制成功。
+
 ## 1. 第一方插件 `autoedit.syntax-fold-decor`
 
 位于 `specs/auto-edit/plugins/syntax-fold-decor/`（`ape.plugin/v2`，`host: "autoedit"`）：
