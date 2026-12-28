@@ -48,6 +48,20 @@ from m5_document_safety import (  # noqa: E402
 MB = 1024 * 1024
 BIG_THRESHOLD = 52_428_800
 
+# Independent PLAN-039 expectations. JavaScript is an alias in the TypeScript pack.
+LANGUAGE_ROUTES = {
+    "auto": ("ape:.at", "Auto", "auto.lang.auto"),
+    "json": ("ape:.json", "JSON", "auto.lang.json"),
+    "rust": ("ape:.rs", "Rust", "auto.lang.rust"),
+    "python": ("ape:.py", "Python", "auto.lang.python"),
+    "markdown": ("ape:.md", "Markdown", "auto.lang.markdown"),
+    "toml": ("ape:.toml", "TOML", "auto.lang.toml"),
+    "javascript": ("ape:.js", "JavaScript", "auto.lang.typescript"),
+    "typescript": ("ape:.ts", "TypeScript", "auto.lang.typescript"),
+    "plain": ("plain", "纯文本", ""),
+    "big": ("plain", "纯文本(大文件降级)", ""),
+}
+
 LEGACY_TAB_ASSUMPTIONS = [
     {
         "file": "specs/auto-edit/tests/desktop_mcp.py",
@@ -233,6 +247,37 @@ class M6DailyCases:
             return json.loads(raw)
         except Exception:
             return {"error": raw[:200]}
+
+    def language_route(self, app: AppWindow, expected: str, title: str):
+        """Match the current tab's status to the actual CodeEditor config and applied APG frame."""
+        tag, label, plugin = LANGUAGE_ROUTES[expected]
+        last = {}
+
+        def matches():
+            st = read_state(app, ["active_key", "title_active", "lang_active", "lang_label",
+                                  "lang_source", "lang_plugin_id", "lang_generation"])
+            last.clear()
+            last.update(st)
+            if st.get("title_active") != title or not st.get("active_key"):
+                return False
+            # paint.lang comes from CodeEditorCore.config(), even in plain mode.
+            paint = json.loads(app.call("autoui_editor_state", code_editor_key=st["active_key"]))["paint"]
+            last["paint"] = {k: paint.get(k) for k in (
+                "lang", "plugin_id", "source", "generation", "revision", "token_count")}
+            if (st.get("lang_active") != tag or paint.get("lang") != tag
+                    or st.get("lang_label") != label or st.get("lang_plugin_id") != plugin):
+                return False
+            if plugin:
+                return (st.get("lang_source") == paint.get("source") == "apg_cst"
+                        and paint.get("plugin_id") == plugin
+                        and st.get("lang_generation") == paint.get("generation") and paint.get("revision"))
+            return (st.get("lang_source") == paint.get("source") == "plain"
+                    and not paint.get("plugin_id") and paint.get("token_count") == 0)
+
+        ok, result = self.wait_pred(matches, 8, 0.15)
+        if not ok and result:
+            last["error"] = str(result)
+        return ok, last
 
     def press_until(self, app: AppWindow, label: str, pred, timeout: float = 60.0) -> bool:
         """Press a button until `pred()` holds (a first click on a freshly
@@ -492,6 +537,8 @@ class M6DailyCases:
         try:
             with self.win(ad, ape_probe=False, extra_env={"AUTO_APE_ROOT": ""}) as app:
                 self._check(res, "initial quiet", self.quiet(app, 90), read_state(app, ["tab_count", "tab_order_sig"]))
+                ok_route, route = self.language_route(app, "plain", "untitled.at")
+                self._check(res, "pathless startup is plain without a language package", ok_route, route)
                 st = read_state(app, ["tab_count", "title_active", "path_active", "lang_active", "editor_locked"])
                 pr = self.probe(app)
                 self._check(res, "single clean untitled", st["tab_count"] == 1 and st["path_active"] == "" and st["title_active"] == "untitled.at" and st["lang_active"] == "plain" and pr.get("text") == "" and st["editor_locked"] is False, {"st": st, "text": pr.get("text")})
@@ -501,8 +548,8 @@ class M6DailyCases:
                 self.key(app, "w", ["Ctrl"])
                 ok_c, _ = self.wait_st(app, "confirm_open", lambda v: v is True, 35)
                 p_ok = self.safe_press(app, "直接关闭", timeout=15)
-                ok_z, st_z = self.wait_pred(lambda: (lambda s: s if s.get("tab_count") == 0 and s.get("tab") == -1 else None)(read_state(app, ["tab_count", "tab", "active_key", "lang_active"])), 40)
-                self._check(res, "dirty close confirm to zero", ok_c and p_ok and ok_z and st_z.get("active_key") == "" and st_z.get("lang_active") == "plain", {"open": ok_c, "press": p_ok, "after": st_z})
+                ok_z, st_z = self.wait_pred(lambda: (lambda s: s if s.get("tab_count") == 0 and s.get("tab") == -1 else None)(read_state(app, ["tab_count", "tab", "active_key", "lang_active", "lang_source", "lang_plugin_id"])), 40)
+                self._check(res, "dirty close confirm to zero", ok_c and p_ok and ok_z and st_z.get("active_key") == "" and st_z.get("lang_active") == "plain" and st_z.get("lang_source") == "plain" and st_z.get("lang_plugin_id") == "", {"open": ok_c, "press": p_ok, "after": st_z})
                 self.key(app, "t", ["Ctrl", "Shift"])
                 time.sleep(5)
                 self._check(res, "discarded untitled not reopenable", read_state(app, ["tab_count"]).get("tab_count") == 0, read_state(app, ["tab_count"]))
@@ -621,17 +668,17 @@ class M6DailyCases:
             with self.win(ad, ape_probe=False, extra_env={"AUTO_APE_ROOT": ""}) as app:
                 self._check(res, "quiet session", self.quiet(app, 90), read_state(app, ["tab_count"]))
                 expected = [
-                    ("sample.at", "auto", "AutoLang"),
-                    ("sample.JSON", "json", "JSON"),
-                    ("sample.rs", "rust", "Rust"),
-                    ("sample.weird", "plain", "纯文本"),
+                    ("sample.at", "auto"),
+                    ("sample.JSON", "json"),
+                    ("sample.rs", "rust"),
+                    ("sample.weird", "plain"),
                 ]
                 lang_rows = []
                 all_lang_ok = True
-                for name, la, ll in expected:
+                for name, language in expected:
                     self.safe_press(app, name, timeout=15)
-                    ok, row = self.wait_pred(lambda la=la, ll=ll, name=name: (lambda s: s if s["st"].get("lang_active") == la and s["st"].get("lang_label") == ll and s["pr"].get("config", {}).get("lang") == la else None)({"st": read_state(app, ["lang_active", "lang_label", "loaded_bytes"]), "pr": self.probe(app)}) if self._title_is(app, name) else None, 45)
-                    lang_rows.append({"name": name, "ok": ok, "row": {"la": row["st"]["lang_active"], "ll": row["st"]["lang_label"], "cfg": row["pr"].get("config", {}).get("lang")} if row else None})
+                    ok, row = self.language_route(app, language, name)
+                    lang_rows.append({"name": name, "ok": ok, "row": row})
                     all_lang_ok = all_lang_ok and ok
                 self._check(res, "language suffix map in host config and status", all_lang_ok, lang_rows)
 
@@ -689,12 +736,18 @@ class M6DailyCases:
                 self.probe(app, op="key", code="a", modifiers=["Ctrl"])
                 self.wait_pred(lambda: self.probe(app).get("sel_bytes", 0) > 0, 20)
                 sel_before_lang = self.probe(app).get("sel_bytes")
-                self.menu_until(app, "语言", "Python", lambda: read_state(app, ["lang_active"]).get("lang_active") == "python", timeout=45)
-                ok_py = self.wait_pred(lambda: self.probe(app).get("config", {}).get("lang") == "python" and read_state(app, ["lang_label"]).get("lang_label") == "Python", 25)[0]
+                self.menu_until(app, "语言", "选择语言…",
+                                lambda: read_state(app, ["lang_panel"]).get("lang_panel") == "languages")
+                self.safe_press(app, "Python")
+                ok_py, py = self.language_route(app, "python", f_at.name)
                 pr_py = self.probe(app)
-                self.menu_until(app, "语言", "自动语言", lambda: read_state(app, ["lang_active"]).get("lang_active") == "auto", timeout=45)
-                ok_auto = self.wait_pred(lambda: self.probe(app).get("config", {}).get("lang") == "auto", 25)[0]
-                self._check(res, "manual language override and auto revert", ok_py and ok_auto and pr_py.get("sel_bytes") == sel_before_lang, {"py_sel": pr_py.get("sel_bytes"), "expected_sel": sel_before_lang, "py_cfg": pr_py.get("config"), "back_auto": ok_auto})
+                self.menu_until(app, "语言", "自动语言",
+                                lambda: read_state(app, ["lang_active"]).get("lang_active") == "ape:.at")
+                ok_auto, auto = self.language_route(app, "auto", f_at.name)
+                self._check(res, "manual language override and auto revert",
+                            ok_py and ok_auto and sel_before_lang and pr_py.get("sel_bytes") == sel_before_lang,
+                            {"py_sel": pr_py.get("sel_bytes"), "expected_sel": sel_before_lang,
+                             "py": py, "back_auto": auto})
 
                 prefs_path = ad / "auto-edit-prefs.json"
                 self._check(res, "prefs file written on user change", prefs_path.is_file(), str(prefs_path))
@@ -1248,33 +1301,40 @@ class M6DailyCases:
             with self.win(ad, ape_probe=False, extra_env={"AUTO_APE_ROOT": ""}) as app:
                 self.quiet(app, 90)
                 self.wait_st(app, "loaded_bytes", lambda v: v == len(f_rs.read_bytes()), 40)
-                ok_manual = self.wait_st(app, "lang_active", lambda v: v == "markdown", 35)[0]
-                cfg_manual = self.probe(app).get("config", {}).get("lang")
-                self._check(res, "session restores manual language override on doc", ok_manual and cfg_manual == "markdown" and read_state(app, ["lang_label"]).get("lang_label") == "Markdown", {"la": read_state(app, ["lang_active"]).get("lang_active"), "cfg": cfg_manual})
+                ok_manual, manual = self.language_route(app, "markdown", f_rs.name)
+                self._check(res, "session restores manual language override on doc", ok_manual, manual)
 
                 # Switch to manual JSON on .rs then save-as to .py -> manual JSON must stay.
-                self.menu_until(app, "语言", "JSON", lambda: read_state(app, ["lang_active"]).get("lang_active") == "json", timeout=40)
+                self.menu_until(app, "语言", "选择语言…",
+                                lambda: read_state(app, ["lang_panel"]).get("lang_panel") == "languages")
+                self.safe_press(app, "JSON")
+                ok_json, route = self.language_route(app, "json", f_rs.name)
+                self._check(res, "manual JSON applies to .rs", ok_json, route)
                 self.safe_menu(app, "文件", "另存为…", timeout=60)
                 self.wait_st(app, "save_dialog_open", lambda v: v is True, 35)
                 saved = self.file_dialog_save_path(app, "renamed.py", directory=out_dir, overwrite_dialog=True, timeout=90, marker=marker_file.name)
                 ok_newp = self.wait_st(app, "path_active", lambda v: self.norm_path_eq(v, out_dir / "renamed.py"), 45)[0]
-                la_after_manual_saveas = read_state(app, ["lang_active"]).get("lang_active")
-                self._check(res, "manual language stays across save-as to different suffix", saved and ok_newp and la_after_manual_saveas == "json", {"saved": saved, "path": read_state(app, ["path_active"]).get("path_active"), "la": la_after_manual_saveas})
+                ok_kept, kept = self.language_route(app, "json", "renamed.py")
+                self._check(res, "manual language stays across save-as to different suffix",
+                            saved and ok_newp and ok_kept, {"saved": saved, "new_path": ok_newp, "route": kept})
 
                 # Switch back to auto -> recomputes to new suffix python; then save-as .toml -> auto recompute toml.
-                self.menu_until(app, "语言", "自动语言", lambda: read_state(app, ["lang_active"]).get("lang_active") == "python", timeout=40)
+                self.menu_until(app, "语言", "自动语言",
+                                lambda: read_state(app, ["lang_active"]).get("lang_active") == "ape:.py")
+                ok_auto, route = self.language_route(app, "python", "renamed.py")
+                self._check(res, "auto resolves the renamed .py file", ok_auto, route)
                 self.safe_menu(app, "文件", "另存为…", timeout=60)
                 self.wait_st(app, "save_dialog_open", lambda v: v is True, 35)
                 saved2 = self.file_dialog_save_path(app, "renamed.toml", directory=out_dir, overwrite_dialog=True, timeout=90, marker=marker_file.name)
                 self.wait_st(app, "path_active", lambda v: self.norm_path_eq(v, out_dir / "renamed.toml"), 45)
-                ok_toml = self.wait_pred(lambda: read_state(app, ["lang_active"]).get("lang_active") == "toml" and self.probe(app).get("config", {}).get("lang") == "toml", 30)[0]
-                self._check(res, "auto mode recomputes language on save-as suffix change", saved2 and ok_toml and read_state(app, ["lang_label"]).get("lang_label") == "TOML", {"la": read_state(app, ["lang_active"]).get("lang_active"), "ll": read_state(app, ["lang_label"]).get("lang_label")})
+                ok_toml, route = self.language_route(app, "toml", "renamed.toml")
+                self._check(res, "auto mode recomputes language on save-as suffix change", saved2 and ok_toml, route)
 
-                # Second doc default auto rust (not inheriting previous manual/plain)
+                # Second doc is plain .txt, independent of the previous tab.
                 self.safe_press(app, f_txt.name, timeout=15)
                 self.wait_st(app, "path_active", lambda v: self.norm_path_eq(v, f_txt), 35)
-                ok_txt_plain = self.wait_pred(lambda: read_state(app, ["lang_active"]).get("lang_active") == "plain", 25)[0]
-                self._check(res, "switching tabs uses per-doc language not previous manual selection", ok_txt_plain, read_state(app, ["lang_active", "lang_label"]))
+                ok_txt_plain, route = self.language_route(app, "plain", f_txt.name)
+                self._check(res, "switching tabs uses per-doc language not previous manual selection", ok_txt_plain, route)
         except Exception:
             res.error = traceback.format_exc()
         return self._done(res, t0)
@@ -1321,8 +1381,9 @@ class M6DailyCases:
                 ok_big = self.wait_pred(lambda: read_state(app, ["big_active"]).get("big_active") is True and read_state(app, ["lang_active"]).get("lang_active") == "plain", 45)[0]
                 self.safe_menu(app, "视图", "切换空白标记", timeout=60)
                 time.sleep(4)
-                pr_big = self.probe(app, include_text=False)
-                self._check(res, "exact 50 MiB forced plain and config view toggle does not bypass", ok_big and read_state(app, ["lang_active"]).get("lang_active") == "plain" and pr_big.get("config", {}).get("lang") == "plain", {"st": read_state(app, ["big_active", "lang_active", "lang_label"]), "cfg_lang": pr_big.get("config", {}).get("lang")})
+                ok_route, route = self.language_route(app, "big", big_path.name)
+                self._check(res, "exact 50 MiB forced plain and config view toggle does not bypass",
+                            ok_big and ok_route, route)
 
                 # Unicode selection bytes and Unicode scalar column
                 self.safe_press(app, "uni.txt", timeout=15)
@@ -1803,7 +1864,8 @@ class M6DailyHarness(M6DailyCases, M5Harness):
         f_js = self.make_file("sample.js", b"const alpha = 1;\n")
         f_ts = self.make_file("sample.ts", b"const alpha: number = 1;\n")
         f_unk = self.make_file("sample.weirdext", b"alpha plain\n")
-        files = [f_json, f_py, f_rs, f_toml, f_md, f_at, f_js, f_ts, f_unk]
+        files = {f_json: "json", f_py: "python", f_rs: "rust", f_toml: "toml",
+                 f_md: "markdown", f_at: "auto", f_js: "javascript", f_ts: "typescript", f_unk: "plain"}
         obs = {}
         try:
             ad = self.fresh_appdata("v01b")
@@ -1831,7 +1893,7 @@ class M6DailyHarness(M6DailyCases, M5Harness):
 
             for ape_mode in (False, True):
                 ad2 = self.fresh_appdata("v01b-lang")
-                self.inject_session(ad2, files, active=0)
+                self.inject_session(ad2, list(files), active=0)
                 env = {"AUTO_APE_ROOT": str(self.ape_root) if ape_mode else ""}
                 rows = []
                 with self.win(ad2, extra_env=env, ape_probe=False) as app:
@@ -1846,10 +1908,12 @@ class M6DailyHarness(M6DailyCases, M5Harness):
                                 break
                             time.sleep(0.25)
                         time.sleep(0.8)
-                        st = app.state(["lang_active", "title_active", "loaded_bytes", "path_active"])
-                        rows.append({"file": p.name, "lang_active": st["lang_active"], "loaded_bytes": st["loaded_bytes"], "path_matches": str(st["path_active"]).endswith(p.name)})
+                        # Explicitly isolated, empty APE roots must never inherit the embedded catalog.
+                        ok, row = self.language_route(app, "plain" if ape_mode else files[p], p.name)
+                        rows.append({"file": p.name, "ok": ok, "route": row})
                 obs[f"lang_ape_{int(ape_mode)}"] = rows
-                res.checks.append(Check(True, f"lang_active map (AUTO_APE_ROOT={'set' if ape_mode else 'unset'}): {[(r['file'], r['lang_active']) for r in rows]}", rows))
+                res.checks.append(Check(all(r["ok"] for r in rows),
+                                        f"language routes (AUTO_APE_ROOT={'set' if ape_mode else 'unset'})", rows))
         except Exception:
             res.error = traceback.format_exc()
         res.elapsed = round(time.monotonic() - t0, 3)

@@ -222,15 +222,7 @@ class AppWindow:
 
     def kill_hard(self) -> None:
         """Terminate the active process without saving session state."""
-        if self.proc is not None:
-            subprocess.run(
-                ["taskkill", "/T", "/F", "/PID", str(self.proc.pid)],
-                capture_output=True,
-            )
-            try:
-                self.proc.wait(5)
-            except Exception:
-                pass
+        _kill_proc_tree(self.proc)
 
     def _check_alive(self) -> None:
         if self.proc is not None and self.proc.poll() is not None:
@@ -1206,7 +1198,7 @@ class Harness:
                 )
             finally:
                 try:
-                    os.chmod(a, stat.S_IWRITE)
+                    os.chmod(a, stat.S_IREAD | stat.S_IWRITE)
                 except OSError:
                     pass
                 app.stop()
@@ -2093,7 +2085,7 @@ class Harness:
                 alive = app.proc.poll() is None
                 tc_after_fail = self.state_field(app, "tab_count")
                 disk_ro = b.read_bytes()
-                os.chmod(b, stat.S_IWRITE)
+                os.chmod(b, stat.S_IREAD | stat.S_IWRITE)
                 # Retry save succeeds; then closing the clean tab needs no confirm.
                 saved_retry = app.press_console_until(app, "保存", "saved:", timeout=75)
                 disk_after = b.read_bytes()
@@ -2165,7 +2157,7 @@ class Harness:
                 tc1 = self.state_field(app, "tab_count")
                 notice = self.state_field(app, "save_notice") or ""
                 # User can continue: make B writable and save it.
-                os.chmod(bb, stat.S_IWRITE)
+                os.chmod(bb, stat.S_IREAD | stat.S_IWRITE)
                 app.click_until("quit_b.txt",
                                 lambda: self.state_field(app, "title_active") == "quit_b.txt", timeout=20)
                 saved_b = app.press_console_until(app, "保存", "saved:", timeout=35)
@@ -2901,7 +2893,7 @@ class Harness:
                         time.sleep(0.6)
                         alive = app.proc.poll() is None
                         disk_ro = p.read_bytes()
-                        os.chmod(p, stat.S_IWRITE)
+                        os.chmod(p, stat.S_IREAD | stat.S_IWRITE)
                         retry = app.press_console_until(app, "保存", "saved:", timeout=40)
                         time.sleep(0.6)
                         disk2 = p.read_bytes()

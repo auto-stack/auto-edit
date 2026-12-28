@@ -500,9 +500,24 @@ def wait_console_line(mcp, substr, timeout=8):
 
 
 def _kill_proc_tree(proc):
-    """Kill Windows process tree atomically FIRST so child auto-ui-tool.exe
-    processes are never orphaned by terminating auto.exe before taskkill."""
-    if proc is None:
+    """Stop the app and its renderer without orphaning auto-ui-tool."""
+    if proc is None or proc.poll() is not None:
+        return
+    if os.name != "nt":
+        import psutil
+
+        try:
+            children = psutil.Process(proc.pid).children(recursive=True)
+        except psutil.NoSuchProcess:
+            children = []
+        for child in reversed(children):
+            try:
+                child.kill()
+            except psutil.NoSuchProcess:
+                pass
+        if proc.poll() is None:
+            proc.kill()
+        proc.wait(timeout=5)
         return
     subprocess.run(
         ["taskkill", "/T", "/F", "/PID", str(proc.pid)],
@@ -2271,12 +2286,7 @@ def run_tests(mcp_url, proc):
             ba = len(open(fa, "rb").read())
             p14, t = _t14_app(ad, open_path=fa)
             ok_open = _t14_open_via_plus(t, fa)
-            subprocess.run(["taskkill", "/T", "/F", "/PID", str(p14.pid)],
-                           capture_output=True)
-            try:
-                p14.wait(5)
-            except Exception:
-                pass
+            _kill_proc_tree(p14)
             p14b, t2 = _t14_app(ad)
             st = t2.state("tab_count", "title_active")
             ok_lb = _t14_poll_loaded(t2, ba)
