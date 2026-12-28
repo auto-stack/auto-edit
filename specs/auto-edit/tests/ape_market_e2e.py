@@ -124,7 +124,16 @@ def run(args):
         def state():
             return read_state(window, FIELDS)
         def shot(label):
-            screenshot(display, proc).save(out / (label+".png"), compress_level=1)
+            def capture():
+                screenshot(display, proc).save(out / (label+".png"), compress_level=1)
+                if label in ("dirty", "rollback"):
+                    return color(label)==color("installed")
+                if label == "updated":
+                    return sum(abs(a-b) for a,b in zip(color(label),color("installed")))>60 and color(label)[1]>color(label)[0]+18
+                return True
+            # The host can publish a completed paint between X11 presents.
+            # Require the visible glyphs to reach the expected frame.
+            wait(capture, 2.0)
             snapshot = window.call("autoui_snapshot")
             (out / (label+".txt")).write_text(snapshot)
             s = state()
@@ -181,10 +190,16 @@ def run(args):
             window.call("autoui_action", element_id=button, action="press",io_timeout=7)
             print(label,round(time.perf_counter()-opstart,4),flush=True)
             time.sleep(.12)
+        def market_action(label):
+            previous = state()["market_status"]
+            click(label)
+            def finished():
+                s = state()
+                return not s["market_busy"] and s["market_status"] != previous
+            wait(finished)
         def fetch(name):
             catalog(name)
-            click("刷新签名市场")
-            wait(lambda: not state()["market_busy"])
+            market_action("刷新签名市场")
         def start():
             nonlocal started
             started = time.perf_counter()
@@ -208,7 +223,7 @@ def run(args):
                 shot("packages")
                 fetch("1")
                 shot("available")
-                click("安装或更新")
+                market_action("安装或更新")
                 wait(apg)
                 assert shot("installed")["plugin_id"] == PLUGIN
                 edit()
@@ -222,13 +237,13 @@ def run(args):
                 artifact = www/"2.apepkg"
                 good = artifact.read_bytes()
                 artifact.write_bytes(good[:128])
-                click("安装或更新")
+                market_action("安装或更新")
                 wait(lambda: not state()["market_busy"])
                 assert "integrity" in state()["market_status"]
                 assert state()["lang_generation"]==before
                 assert shot("truncated")["revision"]==rev
                 artifact.write_bytes(good)
-                click("安装或更新")
+                market_action("安装或更新")
                 wait(lambda: apg() and state()["lang_generation"]!=before)
                 assert shot("updated")["revision"]==rev
                 assert sum(abs(a-b) for a,b in zip(color("updated"),color("dirty")))>60
@@ -236,7 +251,7 @@ def run(args):
                 for bad,reason in [("1","downgrade"),("2-expired","expired"),("2-bad","integrity")]:
                     fetch(bad)
                     if bad=="2-bad":
-                        click("安装或更新")
+                        market_action("安装或更新")
                         wait(lambda: not state()["market_busy"])
                     assert reason in state()["market_status"],state()
                     assert state()["lang_generation"]==before
@@ -261,7 +276,7 @@ def run(args):
                 shot("uninstalled")
                 server.shutdown()
                 server.server_close()
-                click("刷新签名市场")
+                market_action("刷新签名市场")
                 wait(lambda: not state()["market_busy"])
                 assert state()["market_status"] and "可用包" not in state()["market_status"]
                 shot("offline")

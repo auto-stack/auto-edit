@@ -306,7 +306,11 @@ def observe(window, proc, sample, expected, deadline, report):
             return
         if os.path.normcase(os.path.normpath(state["path_active"])) != os.path.normcase(str(sample)):
             return
-        paint = json.loads(window.call("autoui_editor_state", code_editor_key=state["active_key"]))["paint"]
+        editor = json.loads(window.call("autoui_editor_state", code_editor_key=state["active_key"]))
+        report["document"] = editor["document"]
+        if editor["document"]["bytes"] != len(expected["text"].encode()):
+            return
+        paint = editor["paint"]
         report["paint"] = paint
         if state.get("lang_active") != expected["tag"] or paint.get("lang") != expected["tag"]:
             return
@@ -333,7 +337,18 @@ def verify_frame(window, proc, display, sample, expected, deadline, out, report,
     finally:
         frame = screenshot(display, proc)
         frame.save(out / "window.png", compress_level=2)
-    check_pixels(frame, sample.name, report["pixels"])
+    # The compositor can still be showing the previous frame after the paint callback.
+    # Retain the original deadline and the last screenshot even on failure.
+    while True:
+        try:
+            check_pixels(frame, sample.name, report["pixels"])
+            break
+        except AssertionError:
+            if time.monotonic() >= deadline or proc.poll() is not None:
+                raise
+            time.sleep(0.055)
+            frame = screenshot(display, proc)
+            frame.save(out / "window.png", compress_level=2)
     previous = report["paint"]
     # Assert independent capture boundaries and categories alongside screen colors.
     expected_tokens = {
