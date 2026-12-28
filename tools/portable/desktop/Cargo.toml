@@ -1,0 +1,40 @@
+[package]
+name = "auto-edit"
+version = "1.0.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dependencies]
+auto-ui-tools = { path = "../../../../auto-ui/crates/auto-ui-tools", default-features = false, features = ["ace-vue", "linux-x11", "ape-av"] }
+auto-ui-runtime = { path = "../../../../auto-ui/crates/auto-ui-runtime" }
+tempfile = "3"
+
+[patch.crates-io]
+iced_widget = { path = "../../../../auto-ui/crates/patches/iced_widget" }
+iced_wgpu = { path = "../../../../auto-ui/crates/patches/iced_wgpu" }
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
+[profile.dev.package.tiny-skia]
+opt-level = 3
+
+[profile.dev.package.tiny-skia-path]
+opt-level = 3
+
+[profile.dev.package.iced_tiny_skia]
+opt-level = 3
+
+[profile.dev.package.ace-syntax-runtime]
+opt-level = 3
+
+[profile.release]
+opt-level = "z"
+strip = "symbols"
+lto = "thin"
+codegen-units = 1

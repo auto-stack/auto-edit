@@ -1,41 +1,16 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""build_portable.py — PLAN-019 T-01：portable 单 exe 一键构建链（G-2）。
+"""Build the checked AV desktop with embedded, signed AutoParser language packs.
 
-战略语义（docs/strategy/002-north-star-v2.md §2.1 installer 行）：≤15 MB
-单 exe，无运行时依赖。Q3 裁定（2026-09-29 用户，PLAN-019 §4 授权记录）：
-**a2r 原生化瘦身**（治本）+**纯 portable 形态**（winget/自动更新不入）。
+  python tools/portable/build_portable.py --debug       # local development
+  python tools/portable/build_portable.py               # release
+  python tools/portable/build_portable.py --legacy-rust --regen
 
-链路（PLAN-019 §5 T-01；生成物 Cargo.toml 无 [profile] 节且 gitignored
-——regen 覆盖，注入走 regen 后补丁通道=纯下游零上游依赖）：
-  ensure  → rust-workspace 就位（--regen 现势直跑=PLAN-021 起主路径——
-            供① 三类缺口已由上游 PLAN-710 清偿；缺 --regen 时复用现势
-            生成物；regen 失败=真失败[exit 3/1]，**无快照回退**——019
-            last-good 基面机制随供① 清偿退役，历史形态见 RETIRE_NOTE）
-  patch   → [profile.release] 补丁注入（幂等：MARKER 注释检测跳过）
-            + 依赖行 feature 面 patch（patches.json：仅 feature 子集面，
-            不动版本/path——T-00③ 定形边界）
-  build   → cargo build --release（生成物 manifest）
-  stage   → 产物拷贝 dist/portable/auto-edit.exe + sha256
-  assert  → 尺寸硬门 ≤15MB（超限 exit 1 + 差距数字）；JSONL 记录
-
-strip 语义（T-00③ 裁定）：Windows/MSVC 产物经 [profile.release] strip=
-true（Rust 1.59+ 稳态）在链接期剥离符号——外部 GNU strip 对 PE 有
-校验和/签名面风险，不采用（T-01 注记）。
-
-用法（自仓库根或任意目录；PERF_PROJECT/AUTO_BIN 与 perf.py 同语义）：
-  python tools/portable/build_portable.py                 # 一键链（最终手段集）
-  python tools/portable/build_portable.py --baseline      # 零手段基线（T-00 对照面）
-  python tools/portable/build_portable.py --set lto=fat --set codegen-units=1 ...
-  python tools/portable/build_portable.py --regen         # 现势重生成（PLAN-021 起主路径——710 解阻）
-  python tools/portable/build_portable.py --check-idempotent  # patch 幂等自证
-
-退出码：0=绿（链通+门内）；1=真失败（构建失败/超限红+差距数字）；
-3=blocked-on-upstream（regen 命中上游特征——真阻塞如实报，无回退基面）。
-
-Windows-only（产品 Win first，同 perf.py）；输出落 tools/portable/logs/
-（防管道阻塞，PLAN-003 坑位）与 tools/portable/results/（入仓追踪，
-bench 先例）。
+Windows/Linux. The checked desktop embeds the AutoEdit source closure and runs
+both UI and backend in process. Development builds go to dist/debug. Release
+builds retain the portable single-executable size check and dist/portable.
+The old generated Rust workspace, profile and tree-sitter options are isolated
+behind --legacy-rust.
 """
 import argparse
 import hashlib
@@ -45,9 +20,13 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from datetime import datetime
 from pathlib import Path
+
+import build_language_packs as language_packs
+from embedded_catalog import built_executable, check_embedding
 
 HERE = Path(__file__).resolve().parent          # tools/portable
 ROOT = HERE.parents[1]                          # 仓库根
@@ -64,7 +43,7 @@ DIST = ROOT / "dist" / "portable"
 # 天花板=组合 16.5~16.8MB〔evidence-p023-survey §①三谱实证〕，缺口大头
 # 全在上游域）。
 BUDGET_BYTES = 50 * 1024 * 1024
-EXE_NAME = "auto-edit.exe"                      # pac 包名（perf.py _release_exe 同锚）
+EXE_NAME = "auto-edit" + language_packs.EXE                      # pac 包名（perf.py _release_exe 同锚）
 
 # [profile.release] 注入 MARKER（幂等检测锚——重复注入跳过）。
 PROFILE_MARKER = "# PLAN-019 portable build patch (idempotent marker)"
@@ -236,7 +215,42 @@ def _ws_basis(ws: Path) -> str:
     return "absent"
 
 
-def stage_ensure(regen: bool) -> tuple[int, dict]:
+def _prepare_cli(path, repo, package, binary):
+    if path:
+        path = Path(path).resolve()
+        if not path.is_file():
+            raise ValueError(f"missing prepared tool: {path}")
+        return path
+    log = LOGS / f"{binary}-{_ts()}.log"
+    _log(f"Preparing {binary} (debug) → {log}")
+    result = _capture(["cargo", "build", "-p", package, "--bin", binary,
+                       "--message-format=json-render-diagnostics", "-j", BUILD_JOBS],
+                      language_packs.STACK / repo, log)
+    if result.returncode:
+        raise ValueError(f"{binary} preparation failed: {log}")
+    return built_executable(log, binary)
+
+
+def stage_languages(args):
+    LOGS.mkdir(exist_ok=True)
+    parser = _prepare_cli(args.parser, "auto-parser", "auto-parser-cli", "auto-parser")
+    ape = _prepare_cli(args.ape, "auto-lang", "auto-ape", "auto-ape")
+    if args.language_dist:
+        out = args.language_dist.resolve()
+        index = json.loads((out / "manifest.json").read_bytes())
+        signer = {k: index[k] for k in ("publisher", "key_id", "public_key_hex")}
+        with tempfile.TemporaryDirectory() as tmp:
+            actual = language_packs.verify(out, parser, ape, signer, Path(tmp) / "store")
+        if actual != index:
+            raise ValueError(f"provided manifest does not match verified language packages: {out}")
+    else:
+        out = HERE / "build" / "language-packs"
+        index = language_packs.build(parser, ape, out, args.publisher, args.sign_key)
+    _log(f"Verified {len(index['packages'])} signed language packages in {out}")
+    return out
+
+
+def stage_ensure(regen: bool, app_env=None) -> tuple[int, dict]:
     ws = _ws()
     meta = {"ws": str(ws), "regen_requested": regen}
     if not regen and (ws / "Cargo.toml").exists():
@@ -259,7 +273,7 @@ def stage_ensure(regen: bool) -> tuple[int, dict]:
         shutil.rmtree(ws, ignore_errors=True)
     log = LOGS / f"regen-{_ts()}.log"
     _log(f"ensure：auto build -r rust → {log}")
-    proc = _capture([exe, "build", "-r", "rust"], PROJECT, log)
+    proc = _capture([exe, "build", "-r", "rust"], PROJECT, log, app_env)
     if proc.returncode != 0:
         text = log.read_text(encoding="utf-8", errors="replace")
         blocked = any(p in text for p in REGEN_BLOCKED_PATTERNS)
@@ -355,17 +369,23 @@ def stage_patch(profile: dict) -> tuple[int, dict]:
 
 # ---------------------------------------------------------------- build/stage
 
-def stage_build() -> tuple[int, dict]:
-    ws = _ws()
+def stage_build(debug, app_env, legacy=False) -> tuple[int, dict]:
+    ws = _ws() if legacy else PROJECT.resolve().parents[1] / "tools" / "portable" / "desktop"
     manifest = ws / "Cargo.toml"
     LOGS.mkdir(exist_ok=True)
-    log = LOGS / f"release-{_ts()}.log"
-    _log(f"build：cargo build --release -j {BUILD_JOBS}（sccache 旁路+瞬态崩"
+    mode = "debug" if debug else "release"
+    log = LOGS / f"{mode}-{_ts()}.log"
+    _log(f"build：cargo build ({mode}) -j {BUILD_JOBS}（sccache 旁路+瞬态崩"
          f"重试≤{TRANSIENT_RETRIES}）→ {log}")
     first_error = None
     for attempt in range(1 + TRANSIENT_RETRIES):
-        proc = _capture(["cargo", "build", "--release", "-j", BUILD_JOBS,
-                         "--manifest-path", str(manifest)], PROJECT, log)
+        cmd = ["cargo", "build", "-j", BUILD_JOBS, "--message-format=json-render-diagnostics",
+               "--manifest-path", str(manifest)]
+        if not debug:
+            cmd.append("--release")
+        if not legacy:
+            cmd.append("--locked")
+        proc = _capture(cmd, ws, log, app_env)
         if proc.returncode == 0:
             break
         text = log.read_text(encoding="utf-8", errors="replace")
@@ -378,30 +398,42 @@ def stage_build() -> tuple[int, dict]:
                             if ln.startswith("error")), "<无首错行>")
         break
     if proc.returncode != 0:
-        _log(f"FATAL: release 编译失败——首错 {first_error[:140]}（全量 {log}）")
+        _log(f"FATAL: {mode} 编译失败——首错 {first_error[:140]}（全量 {log}）")
         return EXIT_FAIL, {"build_log": str(log),
                            "first_error": first_error[:200]}
-    exe = ws / "target" / "release" / EXE_NAME
-    if not exe.exists():
-        _log(f"FATAL: 构建绿但产物缺席（{exe}）")
-        return EXIT_FAIL, {"build_log": str(log)}
+    try:
+        exe = built_executable(log, "auto-edit", hashed=True)
+        catalog = check_embedding(exe, Path(app_env["AUTOEDIT_LANGUAGE_DIST"]))
+        if not legacy:
+            subprocess.run([exe, "--self-check"], check=True, timeout=10)
+    except (OSError, KeyError, ValueError, subprocess.SubprocessError) as exc:
+        _log(f"FATAL: {exc}")
+        return EXIT_FAIL, {"build_log": str(log), "error": str(exc)}
     size = exe.stat().st_size
-    _log(f"build 绿：{exe} = {size:,} B")
-    return EXIT_OK, {"build_log": str(log), "size_bytes": size}
+    _log(f"build 绿：{exe} = {size:,} B, embedded catalog {catalog}")
+    return EXIT_OK, {"build_log": str(log), "size_bytes": size, "exe": str(exe),
+                     "catalog": catalog, "mode": mode}
 
 
-def stage_assert(ts_on: bool = False) -> tuple[int, dict]:
-    ws = _ws()
-    exe = ws / "target" / "release" / EXE_NAME
+def stage_assert(exe: Path, ts_on: bool, debug: bool) -> tuple[int, dict]:
     size = exe.stat().st_size
-    sha = hashlib.sha256(exe.read_bytes()).hexdigest()
-    DIST.mkdir(parents=True, exist_ok=True)
+    digest = hashlib.sha256()
+    with exe.open("rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            digest.update(chunk)
+    sha = digest.hexdigest()
+    dist = ROOT / "dist" / "debug" if debug else DIST
+    dist.mkdir(parents=True, exist_ok=True)
     # PLAN-022 T-05: 产物双形态命名——ts-off=canonical auto-edit.exe
     # （installer 约束形，预算行判定域）；ts-on=auto-edit-ts-on.exe
     # （语法完整形——尺寸记录位，预算判定不适用[+18.9MB 预期形态]）。
-    dest_name = "auto-edit-ts-on.exe" if ts_on else EXE_NAME
-    dest = DIST / dest_name
+    dest_name = "auto-edit-ts-on" + language_packs.EXE if ts_on else EXE_NAME
+    dest = dist / dest_name
     shutil.copy2(exe, dest)
+    if debug:
+        _log(f"stage：{dest} sha256={sha}")
+        return EXIT_OK, {"size_bytes": size, "sha256": sha, "dest": str(dest),
+                         "verdict": "debug (no release size gate)"}
     if ts_on:
         _log(f"assert：ts-on 形 {size:,} B（尺寸记录位——预算行不适用，"
              "installer 行判定域=ts-off 形）")
@@ -423,8 +455,14 @@ def stage_assert(ts_on: bool = False) -> tuple[int, dict]:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="portable 单 exe 一键构建链（PLAN-019 T-01）")
-    ap.add_argument("--regen", action="store_true",
-                    help="先 auto build -r rust 重生成（上游阻塞时快照回退复用）")
+    ap.add_argument("--legacy-rust", action="store_true", help="使用旧的生成式 Rust 工作区")
+    ap.add_argument("--regen", action="store_true", help="--legacy-rust 先重生成")
+    ap.add_argument("--debug", action="store_true", help="开发构建，输出 dist/debug")
+    ap.add_argument("--parser", type=Path, default=os.environ.get("AUTO_PARSER_BIN"))
+    ap.add_argument("--ape", type=Path, default=os.environ.get("AUTO_APE_BIN"))
+    ap.add_argument("--language-dist", type=Path, help="已签名的语言包目录，验证后只读使用")
+    ap.add_argument("--publisher", default=os.environ.get("AUTO_EDIT_LANGUAGE_PUBLISHER"))
+    ap.add_argument("--sign-key", type=Path, default=os.environ.get("AUTO_EDIT_LANGUAGE_SIGN_KEY"))
     ap.add_argument("--baseline", action="store_true",
                     help="零手段基线（T-00 对照面——不注入 profile/deps patch）")
     ap.add_argument("--set", dest="overrides", action="append", default=[],
@@ -442,6 +480,11 @@ def main() -> int:
                     help="patch 幂等自证：连续两次 patch，第二次必须全 skip")
     args = ap.parse_args()
 
+    if not args.legacy_rust and (args.regen or args.ts == "on" or args.baseline
+                                 or args.no_deps_patch or args.overrides or args.check_idempotent
+                                 or args.skip_build):
+        ap.error("Generated workspace options require --legacy-rust")
+
     fp = _fingerprint()
     _log(f"环境：auto={fp.get('auto_version')} | {fp.get('cargo')}")
     m = re.search(r"-(\d+)-g[0-9a-f]+", fp.get("auto_version") or "")
@@ -449,12 +492,30 @@ def main() -> int:
         _log(f"WARN: 工具链构建 {m.group(1)} < 1588（perf/bench 同门下限）——"
              "regen 段不可信；复用基面段不受扰（AUTO_BIN 指向 release 构建）")
 
-    profile = {} if args.baseline else dict(FINAL_PROFILE)
+    profile = {} if args.baseline or args.debug else dict(FINAL_PROFILE)
     for ov in args.overrides:
         k, _, v = ov.partition("=")
         profile[k.strip()] = v.strip()
 
-    rc, meta = stage_ensure(args.regen)
+    app_env = {}
+    if not args.skip_build:
+        try:
+            packs = stage_languages(args)
+        except (ValueError, OSError, KeyError, subprocess.TimeoutExpired) as exc:
+            _log(f"FATAL: language pack preparation failed: {exc}")
+            return EXIT_FAIL
+        stack = language_packs.STACK
+        app_env = {
+            "AUTOEDIT_LANGUAGE_DIST": str(packs),
+            "AUTO_LANG_CRATE": os.environ.get("AUTO_LANG_CRATE") or str(stack / "auto-lang/crates/auto-lang"),
+            "AUTO_UI_ROOT": os.environ.get("AUTO_UI_ROOT") or str(stack / "auto-ui"),
+            "AUTO_UI_RUNTIME_CRATE": os.environ.get("AUTO_UI_RUNTIME_CRATE") or str(stack / "auto-ui/crates/auto-ui-runtime"),
+            "AUTO_UI_ENGINE": "ace",
+        }
+    if not args.legacy_rust:
+        return build_and_stage(args, app_env, {"type": "checked_desktop", "ts": _ts(), "toolchain": fp})
+
+    rc, meta = stage_ensure(args.regen, app_env)
     rec = {"type": "portable_build", "ts": _ts(), "ensure": meta,
            "toolchain": fp, "baseline": args.baseline}
     if rc != EXIT_OK:
@@ -497,12 +558,17 @@ def main() -> int:
     if args.skip_build:
         _dump(rec, EXIT_OK)
         return EXIT_OK
-    rc_b, meta_b = stage_build()
+    return build_and_stage(args, app_env, rec)
+
+
+def build_and_stage(args, app_env, rec):
+    ts_on = args.ts == "on"
+    rc_b, meta_b = stage_build(args.debug, app_env, args.legacy_rust)
     rec["build"] = meta_b
     if rc_b != EXIT_OK:
         _dump(rec, rc_b)
         return rc_b
-    rc_a, meta_a = stage_assert(ts_on)
+    rc_a, meta_a = stage_assert(Path(meta_b["exe"]), ts_on, args.debug)
     rec["assert"] = meta_a
     _dump(rec, rc_a)
     if rc_a != EXIT_OK and not ts_on:
