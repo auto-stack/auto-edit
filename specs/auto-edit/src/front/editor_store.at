@@ -495,6 +495,8 @@ store EditorStore {
         var session_path str = ""
         var session_quarantine bool = false
         var session_restoring bool = true
+        // Coalesce selection snapshots only. No paths, text or tab indices are queued.
+        var session_pending bool = false
         var startup_blank_key str = ""
         var reopen_stack list = []
         var close_many_active bool = false
@@ -870,7 +872,7 @@ store EditorStore {
         CtxPaste, CtxUndo, CtxRedo, DoCut, DoCopy, DoPaste,
         ActNew, ActOpen, ActSave, ActSaveAs, ActQuit, ActUndo, ActRedo,
         // PLAN-034 M5 messages
-        ActivateAt(int), EnsureDocOpen(int), SaveToPath(int, str, str),
+        ActivateAt(int), ActivateTarget(int, bool), EnsureDocOpen(int), SaveToPath(int, str, str),
         OpenAccepted(str), OpenCancelled, OpenError(str),
         DiffBAccepted(str), DiffBCancelled, DiffBError(str),
         SaveAccepted(str), SaveCancelled, SaveError(str),
@@ -922,7 +924,7 @@ store EditorStore {
         TabCtxMenu(int), CloseOthersTabs, CloseOthersActive, CloseCtxTab, TabMenuCancel,
         CloseManyContinue, AbortCloseMany, MoveTab(int, int), MoveTabKey(str, int),
         TabPress(int), TabDragMove(float, float), TabDragEnter(int), TabDragEnd(int), TabDragCancel,
-        SetManualLang(str), SessionSave, LoadPrefs, SavePrefs, PromoteRecent(str),
+        SetManualLang(str), SessionSave, SessionTick, LoadPrefs, SavePrefs, PromoteRecent(str),
         PrefToggleWrap, PrefToggleLineNumbers, PrefToggleWhitespace,
         PrefSetTabWidth(int), PrefSetInsertSpaces(bool),
         RecentRemoveAt(int), RecentClear,
@@ -1955,6 +1957,10 @@ store EditorStore {
         // here; activation queues a load for a not-yet-loaded document with
         // its frozen identity, and cancels any previous pending load.
         .ActivateAt(i) -> {
+            // Open, remove and restore callers may have changed the tab set.
+            store.ActivateTarget(i, false)
+        }
+        .ActivateTarget(i, selection_only) -> {
             if i >= 0 && i < .tabs.len() {
                 if .tabs[i].key != .active_key {
                     if .ctx_open {
@@ -2026,13 +2032,20 @@ store EditorStore {
                             store.FindSendQuery("open", false)
                         }
                     }
-                    store.SessionSave()
+                    // Only a ready single-pane selection can wait for the next Tick.
+                    // A split activation can change pane membership. Immediate saves
+                    // also maintain tab_order_sig and recent_paths_sig for mutations.
+                    if selection_only && !.split_open && .tabs[i].state == "ready" && .tabs[i].path != "" && .session_path != "" && !.session_restoring && !.session_quarantine {
+                        .session_pending = true
+                    } else {
+                        store.SessionSave()
+                    }
                 }
                 .console = console_lines()
             }
         }
         .TabActivate(i) -> {
-            store.ActivateAt(i)
+            store.ActivateTarget(i, true)
         }
         // Plan 428 + PLAN-040: 按光标最内层区域折叠切换（空行/第 1 行保留旧第 2 行回退兼容）。
         .ActFold -> {
@@ -3899,7 +3912,15 @@ store EditorStore {
         // recents。拼装=json_escape 两字符转义 + .str() 整数化（双轨
         // 映射面内；json.stringify(1918) 在册但 vue 映射面未证——拼装
         // 侧不赌，双轨铁律）。session_path 为空（APPDATA 缺席）整链禁用。
+        .SessionTick -> {
+            if .session_pending {
+                store.SessionSave()
+            }
+        }
         .SessionSave -> {
+            // Always consume the live state. Any structural save or close
+            // supersedes an outstanding selection, even before the next Tick.
+            .session_pending = false
             var osig str = ""
             var oi_sig int = 0
             while oi_sig < .tabs.len() {
@@ -4006,7 +4027,14 @@ store EditorStore {
                         }
                         body = body + ",\"split\":" + sp_json + "}"
                         try {
-                            write_text(.session_path, body).wait
+                            let saved bool = write_text(.session_path, body).wait
+                            if !saved {
+                                .prefs_notice = "会话写入失败，正文不受影响"
+                            } else {
+                                if .prefs_notice == "会话写入失败，正文不受影响" {
+                                    .prefs_notice = ""
+                                }
+                            }
                         } catch {
                             .prefs_notice = "会话写入失败，正文不受影响"
                         }
@@ -6712,7 +6740,7 @@ store EditorStore {
                 if ni >= .tab_count {
                     ni = 0
                 }
-                store.ActivateAt(ni)
+                store.TabActivate(ni)
             }
             .console = console_lines()
         }
@@ -6733,7 +6761,7 @@ store EditorStore {
                 if ni >= .tab_count {
                     ni = 0
                 }
-                store.ActivateAt(ni)
+                store.TabActivate(ni)
             }
             .console = console_lines()
         }
@@ -6743,7 +6771,7 @@ store EditorStore {
                 if pi < 0 {
                     pi = .tab_count - 1
                 }
-                store.ActivateAt(pi)
+                store.TabActivate(pi)
             }
             .console = console_lines()
         }

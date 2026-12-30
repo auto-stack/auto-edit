@@ -1377,6 +1377,7 @@ widget App {
             store.TaskTick()
             // PLAN-034: debounced recovery draft backup.
             store.DraftTick()
+            store.SessionTick()
         }
         .TabActivate(i) -> { store.TabActivate(i) }
         .SrcChanged(i) -> { store.SrcChanged(i) }
