@@ -3952,7 +3952,10 @@ store EditorStore {
                                 if arr != "" {
                                     arr = arr + ","
                                 }
-                                arr = arr + "{\"path\":\"" + json_escape(.tabs[i].path) + "\",\"title\":\"" + json_escape(.tabs[i].title) + "\",\"cline\":" + .tabs[i].cline.str() + ",\"ccol\":" + .tabs[i].ccol.str() + ",\"lang\":\"" + json_escape(.tabs[i].manual_lang) + "\"}"
+                                // Keep dynamic JSON numbers typed through conversion.
+                                let tab_line int = .tabs[i].cline
+                                let tab_col int = .tabs[i].ccol
+                                arr = arr + "{\"path\":\"" + json_escape(.tabs[i].path) + "\",\"title\":\"" + json_escape(.tabs[i].title) + "\",\"cline\":" + tab_line.str() + ",\"ccol\":" + tab_col.str() + ",\"lang\":\"" + json_escape(.tabs[i].manual_lang) + "\"}"
                                 if i == .tab {
                                     act = n
                                 }
