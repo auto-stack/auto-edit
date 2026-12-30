@@ -139,3 +139,15 @@ python -u -B tools/bench/test_v11_continuous_draft.py
 须显式设置 `AUTO_BIN`、`AUTO_UI_TOOL_BIN`、`AUTO_APE_BIN`（可选 `AUTO_AV_CACHE_DIR`）。
 `[M6-PERF]` 探针仅在 `AUTO_FRAME_BENCH=1` 时开启；`draw_end` 明确作为绘制结束
 代理而非合成器呈现。退出码：`0` 通过、`1` 失败、`3` 缺少必要观测或依赖。
+
+## Windows 原生窗口关闭回归
+
+在安装 pywin32 的交互桌面运行以下命令，使用已编译的 AC 或 A2R 程序。
+每次指定一个尚不存在的输出目录。
+
+~~~powershell
+python -B tools/bench/session_close_window.py --exe D:/build/auto-edit.exe --out D:/scratch/edit-close-01
+~~~
+
+仅向本次启动进程的可见编辑器窗口发送 WM_CLOSE。独立目录内的会话标记必须在
+关窗时被新的合法快照替换，正文保持原样。检查结果见 verified.json 和 trace.log。
