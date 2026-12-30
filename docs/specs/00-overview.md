@@ -88,8 +88,8 @@ PLAN-009 交付记录保持不变。）*
 
 **第三件已落（PLAN-010，2026-09-23）**：**会话恢复（懒装载）+ 最近文件**
 ——退出/崩溃后重启还原 tab 集+激活位，恢复 N tab 只读 1 个文件（懒装载
-复用 PLAN-007 装载链现件）；APPDATA 根会话文件+SessionSave 五挂点即时
-落盘=崩溃恢复底座；最近文件去重前移上限 10（Explorer 侧栏节——
+复用 PLAN-007 装载链现件）；APPDATA 根会话文件在结构变更及关窗时立即写入，
+普通单栏文件标签切换由下一次 Tick 合并保存。最近文件去重前移上限 10（Explorer 侧栏节——
 menubar-content 动态子节点边界适配在案）。边界如实成文：脏内容不恢复
 （back 版本化=L 线）、光标/滚动持久化但不应用（上游 set-cursor/scroll
 端点 want 登记 docs/upstream §13）。editor-store.md 会话持久化与懒恢复

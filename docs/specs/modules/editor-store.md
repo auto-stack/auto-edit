@@ -240,14 +240,23 @@ keydown 面，× 按钮为关闭路径）；跨行正则不匹配（内核逐行
 `??` 逐字段兜底（损坏 JSON 实测**容忍形**→ws 门/try 门双保险=静默全新
 启动，T14.9 回归锚）。
 
-**SessionSave 五挂点（结构变更即时落盘=崩溃恢复底座）**：OpenPath /
-RemoveAt / TabActivate / ActNew / **CloseRequest 入口**（退出链三臂——
-干净臂直接退出、弹层两臂经确认层退出——共用此单挂点，结构在挂点时已
-定型；弹层臂的 WriteFidelity 落盘不改 tab 集，会话保持准确）。写盘先于
-Process.exit 的时序由 T-00④/矩阵 T14.5/T14.6 背书。写入频率=结构变更
-即时（Q-2 v1 裁定：用户节奏低频、文件 KB 级）。边界如实成文：ActSave
-把 untitled tab 升格文件 tab 的路径变更不在五挂点清单（v1 契约面——该
-结构变更在下次挂点动作时随写落盘）。
+**会话快照与恢复时序**（PLAN-010、LOCAL-EDIT-DESKTOP-ROOTS）。以下操作
+会改变文件集合、最近记录、分栏或窗口生命周期，保留同步的 `SessionSave`。
+包括 `OpenPath`、`RemoveAt`、`ActNew`、保存后路径变化、重排、分栏操作及
+`CloseRequest`。关窗时先处理待备份草稿，再保存会话，最后决定退出或确认。
+进入恢复阶段、隔离损坏会话及未设置 `APPDATA` 时继续使用原有保护条件。
+
+单栏且目标已有文件路径、文档就绪时，`TabActivate`、前后切换及
+`ActSwitchTab` 将 `session_pending` 置位。每个 `App.Tick`（名义周期 800 ms）
+处理完 `DraftTick` 后由 `SessionTick` 读取当时的完整状态，最多提交一份待写快照。
+切换不会重置周期。任何即时 `SessionSave` 都会消费该标志，避免旧选择在后续
+Tick 覆盖新结构。脏正文切换时仍立即备份，文件写入仍以读回一致为准。
+写入失败通过 `prefs_notice` 提示，下一次保存会再次尝试；不会在空闲时频繁重试。
+进程在下一个 Tick 前异常终止时，最后选择和光标可能停留在上一份快照。
+主事件循环阻塞时 Tick 可能延后。会话文件格式及正文恢复协议不变。
+将动态标签记录的 `cline` 与 `ccol` 先提取为显式整数再写入 JSON，保持数字类型。
+[桌面会话探针](../../../tools/bench/session_persistence.py) 在两种原生构建中
+直接打开实际会话文件并检查两个字段。
 
 **恢复协议（LoadWorkspace 尾段，bench 标记之后）**：存在门 → try 解析门
 → ws_dir 匹配门（任一不过=静默全新启动，现状零回归）→ tabs 重建（key=
