@@ -1,12 +1,12 @@
 ---
 plan_id: LOCAL-EDIT-DESKTOP-ROOTS
-status: executing
+status: execution_done
 feature_name: 会话选择合并与正常关窗保存
 author: [Codex]
 created_at: 2026-12-30
 updated_at: 2026-12-30
 plan_revision: 1
-current_step: 2
+current_step: 3
 total_steps: 3
 supersedes_spec_components:
   - docs/specs/modules/editor-store.md
@@ -38,7 +38,7 @@ affects:
 - [x] T-01 区分激活来源，接入 800 ms 定时器和原有同步提交路径。
 - [x] T-02 在 AC、A2R 原生程序验证合并、即时结构落盘、正常退出重启、
   脏草稿备份以及写失败后的再次保存。两种实现使用同一份操作序列。
-- [ ] T-03 与两个桌面项目一起复核关窗分派、实窗和同源交互计时。
+- [x] T-03 与两个桌面项目一起复核关窗分派、实窗和同源交互计时。
 
 ## 本地验证
 
@@ -63,3 +63,15 @@ affects:
 结构及分屏变更、干净退出后新进程恢复、脏文档草稿、读回失败和恢复。
 主动 CloseRequest 和渲染器窗口 X 分开验收。后者由配套桌面工作树覆盖。
 未经授权不发布、不合入主线。
+
+## 9. 实施记录
+
+2026-12-30 · stage: work · plan_revision: 1 · outcome: execution_done
+
+工作树 D:/autostack/.wt/desktop-ac-roots/auto-edit，分支 local/desktop-ac-roots，提交 e25ebf4，依赖 auto-ui 5f41609d6、auto-lang b6fc02af45。T-01 至 T-03 工作验收完整。最终实链六项的执行合计 AC 约 1.71 秒，A2R 约 1.16 秒。逐项时长与实窗耗时见下方记录。独立评审、合并门禁及主线回归尚未执行。
+
+### 2026-12-30 T-03 实窗与同源计时
+
+使用 auto-ui b3813ed43，在真实可见窗口中以 e25ebf4 的 session_close_window.py 分别验证 AC 和 A2R。会话文件写入空白标记后，关闭前标记保持，关闭后选中路径及正文一致，标记已被新的会话内容替换且程序正常退出。上轮 AC 负控未通过重写检查。补测的两端会话回归各六项通过。[实窗证据](D:/autostack/plan-artifacts/desktop-ac-roots/session/latest/close-regression/) · [会话回归](D:/autostack/plan-artifacts/desktop-ac-roots/session/matched/sessions.log)
+
+100 次切换带视图构建，旧 AC、本轮 AC、本轮 A2R 中位数分别为 55.99、20.48、24.15 ms。立即追加最后一次待保存 Tick 后，本轮两端合计各为 20.99 和 24.51 ms，随后解析文件并确认激活标签。[验证报告](D:/autostack/plan-artifacts/desktop-ac-roots/session/验证报告.md)。仅本地完成三项验收，未合并、未上传。
